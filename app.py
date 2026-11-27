@@ -23,19 +23,52 @@ from dates import obtener_estructura_periodos
 app = Flask(__name__)
 init_db()
 
+# ── FUNCIONES AUXILIARES PARA FORMATO HH:MM:SS ──────────────────────────────
 
-def calcular_valor_agregado(valores_diarios, calculo):
+def tiempo_a_segundos(valor):
+    """Convierte un valor (ej. '9.2.4' o 9.24) a segundos totales."""
+    if valor is None or valor == '':
+        return None
+    val_str = str(valor).replace('.', ':')
+    try:
+        if ':' in val_str:
+            partes = val_str.split(':')
+            if len(partes) == 3:
+                return int(partes[0])*3600 + int(partes[1])*60 + int(partes[2])
+            elif len(partes) == 2:
+                return int(partes[0])*3600 + int(partes[1])*60
+        # Si es un número flotante, asumimos que son horas decimales
+        return float(valor) * 3600
+    except (ValueError, TypeError):
+        return None
+
+def segundos_a_tiempo(segundos):
+    """Convierte segundos totales a formato HH:MM:SS."""
+    if segundos is None:
+        return None
+    try:
+        segundos = float(segundos)
+        h = int(segundos // 3600)
+        m = int((segundos % 3600) // 60)
+        s = int(segundos % 60)
+        return f"{h:02d}:{m:02d}:{s:02d}"
+    except (ValueError, TypeError):
+        return None
+
+# ── FUNCIONES DE AGREGACIÓN ──────────────────────────────────────────────────
+
+def calcular_valor_agregado(valores, calculo):
     """Calcula el valor agregado de una lista de valores numéricos."""
-    if not valores_diarios:
+    if not valores:
         return None
     if calculo == 'suma':
-        return sum(valores_diarios)
+        return sum(valores)
     elif calculo == 'promedio':
-        if len(valores_diarios) == 0:
+        if len(valores) == 0:
             return None
-        return sum(valores_diarios) / len(valores_diarios)
+        return sum(valores) / len(valores)
     elif calculo == 'maximo':
-        return max(valores_diarios)
+        return max(valores)
     return None
 
 
@@ -43,32 +76,31 @@ def agregar_valores_periodo(kpi, periodo, valores_diarios_obj, valores_diarios_r
     """Agrega los valores de un período para un KPI."""
     dias_del_periodo = periodo['dias']
     calculo = kpi['calculo']
+    es_tiempo = (kpi.get('unidad') == 'HH:MM:SS')
     
     vals_obj = []
     vals_real = []
     vals_gatillo = []
     
     for dia in dias_del_periodo:
-        # dia ya es un string ISO desde que se serializó en api_tablero
         dia_key = dia
         v_obj = valores_diarios_obj.get(dia_key)
         v_real = valores_diarios_real.get(dia_key)
         v_gat = valores_diarios_gatillo.get(dia_key)
         
-        # Validar y convertir valores numéricos
         if v_obj is not None and v_obj != '':
             try:
-                vals_obj.append(float(v_obj))
+                vals_obj.append(tiempo_a_segundos(v_obj) if es_tiempo else float(v_obj))
             except (TypeError, ValueError):
                 pass
         if v_real is not None and v_real != '':
             try:
-                vals_real.append(float(v_real))
+                vals_real.append(tiempo_a_segundos(v_real) if es_tiempo else float(v_real))
             except (TypeError, ValueError):
                 pass
         if v_gat is not None and v_gat != '':
             try:
-                vals_gatillo.append(float(v_gat))
+                vals_gatillo.append(tiempo_a_segundos(v_gat) if es_tiempo else float(v_gat))
             except (TypeError, ValueError):
                 pass
     
@@ -148,12 +180,18 @@ def api_tablero():
             real_por_periodo = {}
             gatillo_por_periodo = {}
             
+            es_tiempo = (kpi.get('unidad') == 'HH:MM:SS')
+            
             if tipo_reunion == 'diaria':
                 for p in periodos_json:
                     fecha_key = p['fecha_inicio']
-                    obj_por_periodo[fecha_key] = obj_guardado.get(fecha_key, '')
-                    real_por_periodo[fecha_key] = real_guardado.get(fecha_key, '')
-                    gatillo_por_periodo[fecha_key] = gatillo_guardado.get(fecha_key, '')
+                    v_obj = obj_guardado.get(fecha_key, '')
+                    v_real = real_guardado.get(fecha_key, '')
+                    v_gat = gatillo_guardado.get(fecha_key, '')
+                    
+                    obj_por_periodo[fecha_key] = segundos_a_tiempo(tiempo_a_segundos(v_obj)) if es_tiempo and v_obj != '' else v_obj
+                    real_por_periodo[fecha_key] = segundos_a_tiempo(tiempo_a_segundos(v_real)) if es_tiempo and v_real != '' else v_real
+                    gatillo_por_periodo[fecha_key] = segundos_a_tiempo(tiempo_a_segundos(v_gat)) if es_tiempo and v_gat != '' else v_gat
             else:
                 for p in periodos_json:
                     try:
@@ -165,10 +203,12 @@ def api_tablero():
                         traceback.print_exc()
                         print(f"Error agregando periodo '{p.get('nombre')}' del KPI {kpi.get('id')}: {e}")
                         obj_calc = real_calc = gatillo_calc = None
+                    
                     fecha_key = p['fecha_inicio']
-                    obj_por_periodo[fecha_key] = obj_calc if obj_calc is not None else ''
-                    real_por_periodo[fecha_key] = real_calc if real_calc is not None else ''
-                    gatillo_por_periodo[fecha_key] = gatillo_calc if gatillo_calc is not None else ''
+                    
+                    obj_por_periodo[fecha_key] = segundos_a_tiempo(obj_calc) if es_tiempo and obj_calc is not None else (obj_calc if obj_calc is not None else '')
+                    real_por_periodo[fecha_key] = segundos_a_tiempo(real_calc) if es_tiempo and real_calc is not None else (real_calc if real_calc is not None else '')
+                    gatillo_por_periodo[fecha_key] = segundos_a_tiempo(gatillo_calc) if es_tiempo and gatillo_calc is not None else (gatillo_calc if gatillo_calc is not None else '')
             
             valores_obj[kpi['id']] = obj_por_periodo
             valores_real[kpi['id']] = real_por_periodo
@@ -193,7 +233,15 @@ def api_tablero():
 @app.route('/api/valor', methods=['POST'])
 def save_valor():
     data = request.json
-    set_valor(data['kpi_id'], data['fecha'], data['tipo'], data['valor'])
+    valor = data['valor']
+    # El DB guarda como REAL, así que si viene en formato HH:MM:SS lo pasamos a horas decimales
+    # para que no falle el float() en db.py
+    if ':' in str(valor):
+        segundos = tiempo_a_segundos(valor)
+        if segundos is not None:
+            valor = segundos / 3600.0
+            
+    set_valor(data['kpi_id'], data['fecha'], data['tipo'], valor)
     return jsonify({'ok': True})
 
 
@@ -604,9 +652,13 @@ def importar_valores():
                     errores.append(f"Fila {row_num}: Tipo inválido '{tipo}' (debe ser obj, real o gatillo)")
                     continue
                 try:
-                    valor = float(valor_str) if valor_str else None
+                    if ':' in valor_str:
+                        segundos = tiempo_a_segundos(valor_str)
+                        valor = (segundos / 3600.0) if segundos is not None else None
+                    else:
+                        valor = float(valor_str) if valor_str else None
                 except ValueError:
-                    errores.append(f"Fila {row_num}: Valor '{valor_str}' no es numérico")
+                    errores.append(f"Fila {row_num}: Valor '{valor_str}' no es válido")
                     continue
                 if valor is not None:
                     kpi_id = codigo_to_id[codigo]
