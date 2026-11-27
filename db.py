@@ -1,62 +1,23 @@
 import os
-import time
 import sqlite3
 from datetime import datetime
 
-# ── Detectar si usar PostgreSQL (Neon) o SQLite ──────────────────────────────
-def _buscar_database_url():
-    """
-    Busca la cadena de conexión de Neon. Acepta DATABASE_URL (la que usa la app)
-    y los nombres que crea la integración Neon/Vercel automáticamente.
-    """
-    for nombre in ('DATABASE_URL', 'POSTGRES_URL', 'DATABASE_URL_UNPOOLED',
-                   'POSTGRES_URL_NON_POOLING', 'POSTGRES_PRISMA_URL'):
-        valor = os.environ.get(nombre, '').strip()
-        if valor:
-            return valor
-    return ''
-
-
-DATABASE_URL = _buscar_database_url()
-CONFIG_ERROR = ''
-EN_NUBE = bool(os.environ.get('VERCEL') or os.environ.get('RENDER'))
+# ── Detectar si usar PostgreSQL o SQLite ─────────────────────────────────────
+DATABASE_URL = os.environ.get('DATABASE_URL', '')
 
 if DATABASE_URL:
-    # Neon exige SSL
-    if 'sslmode=' not in DATABASE_URL:
-        DATABASE_URL += ('&' if '?' in DATABASE_URL else '?') + 'sslmode=require'
     import psycopg2
     import psycopg2.extras
     USE_PG = True
-elif EN_NUBE:
-    # En Vercel el disco es efímero/solo lectura: usar SQLite haría que los datos
-    # se pierdan. No se usa SQLite: la app arranca igual pero cada consulta
-    # devuelve este mensaje claro (ver /api/db_status).
-    USE_PG = False
-    DB_NAME = 'kpi.db'
-    CONFIG_ERROR = (
-        "No se encontró DATABASE_URL en las variables de entorno de Vercel. "
-        "Agregala en Project Settings > Environment Variables (cadena de conexión de Neon) "
-        "y volvé a desplegar."
-    )
 else:
     USE_PG = False
     DB_NAME = 'kpi.db'
 
 
 def get_conn():
-    if CONFIG_ERROR:
-        raise RuntimeError(CONFIG_ERROR)
     if USE_PG:
-        # Neon suspende la base cuando está inactiva: reintentamos si la primera conexión falla
-        ultimo_error = None
-        for intento in range(3):
-            try:
-                return psycopg2.connect(DATABASE_URL, connect_timeout=10)
-            except psycopg2.OperationalError as e:
-                ultimo_error = e
-                time.sleep(1.5)
-        raise ultimo_error
+        conn = psycopg2.connect(DATABASE_URL)
+        return conn
     else:
         return sqlite3.connect(DB_NAME)
 
