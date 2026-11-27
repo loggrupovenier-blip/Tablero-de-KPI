@@ -18,6 +18,7 @@ def _buscar_database_url():
 
 
 DATABASE_URL = _buscar_database_url()
+CONFIG_ERROR = ''
 EN_NUBE = bool(os.environ.get('VERCEL') or os.environ.get('RENDER'))
 
 if DATABASE_URL:
@@ -29,8 +30,11 @@ if DATABASE_URL:
     USE_PG = True
 elif EN_NUBE:
     # En Vercel el disco es efímero/solo lectura: usar SQLite haría que los datos
-    # se pierdan. Mejor frenar con un error claro que perder datos en silencio.
-    raise RuntimeError(
+    # se pierdan. No se usa SQLite: la app arranca igual pero cada consulta
+    # devuelve este mensaje claro (ver /api/db_status).
+    USE_PG = False
+    DB_NAME = 'kpi.db'
+    CONFIG_ERROR = (
         "No se encontró DATABASE_URL en las variables de entorno de Vercel. "
         "Agregala en Project Settings > Environment Variables (cadena de conexión de Neon) "
         "y volvé a desplegar."
@@ -41,6 +45,8 @@ else:
 
 
 def get_conn():
+    if CONFIG_ERROR:
+        raise RuntimeError(CONFIG_ERROR)
     if USE_PG:
         # Neon suspende la base cuando está inactiva: reintentamos si la primera conexión falla
         ultimo_error = None
