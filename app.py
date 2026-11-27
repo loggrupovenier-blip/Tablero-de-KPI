@@ -26,7 +26,6 @@ init_db()
 # ── FUNCIONES AUXILIARES PARA FORMATO HH:MM:SS ──────────────────────────────
 
 def tiempo_a_segundos(valor):
-    """Convierte un valor (ej. '9.2.4' o 9.24) a segundos totales."""
     if valor is None or valor == '':
         return None
     val_str = str(valor).replace('.', ':')
@@ -37,13 +36,11 @@ def tiempo_a_segundos(valor):
                 return int(partes[0])*3600 + int(partes[1])*60 + int(partes[2])
             elif len(partes) == 2:
                 return int(partes[0])*3600 + int(partes[1])*60
-        # Si es un número flotante, asumimos que son horas decimales
         return float(valor) * 3600
     except (ValueError, TypeError):
         return None
 
 def segundos_a_tiempo(segundos):
-    """Convierte segundos totales a formato HH:MM:SS."""
     if segundos is None:
         return None
     try:
@@ -58,7 +55,6 @@ def segundos_a_tiempo(segundos):
 # ── FUNCIONES DE AGREGACIÓN ──────────────────────────────────────────────────
 
 def calcular_valor_agregado(valores, calculo):
-    """Calcula el valor agregado de una lista de valores numéricos."""
     if not valores:
         return None
     if calculo == 'suma':
@@ -73,7 +69,6 @@ def calcular_valor_agregado(valores, calculo):
 
 
 def agregar_valores_periodo(kpi, periodo, valores_diarios_obj, valores_diarios_real, valores_diarios_gatillo):
-    """Agrega los valores de un período para un KPI."""
     dias_del_periodo = periodo['dias']
     calculo = kpi['calculo']
     es_tiempo = (kpi.get('unidad') == 'HH:MM:SS')
@@ -133,7 +128,6 @@ def api_tablero():
         tipo_reunion = request.args.get('tipo', 'diaria')
         periodos, meses_unicos = obtener_estructura_periodos(year, tipo_reunion)
         
-        # Convertir periodos a JSON serializable
         periodos_json = []
         for p in periodos:
             periodos_json.append({
@@ -184,9 +178,7 @@ def api_tablero():
             
             if tipo_reunion == 'diaria':
                 for p in periodos_json:
-                    # CORRECCIÓN: Extraer solo YYYY-MM-DD para que coincida con lo que busca el frontend
                     fecha_key = p['fecha_inicio'].split('T')[0] 
-                    
                     v_obj = obj_guardado.get(fecha_key, '')
                     v_real = real_guardado.get(fecha_key, '')
                     v_gat = gatillo_guardado.get(fecha_key, '')
@@ -206,7 +198,6 @@ def api_tablero():
                         print(f"Error agregando periodo '{p.get('nombre')}' del KPI {kpi.get('id')}: {e}")
                         obj_calc = real_calc = gatillo_calc = None
                     
-                    # CORRECCIÓN: Extraer solo YYYY-MM-DD
                     fecha_key = p['fecha_inicio'].split('T')[0]
                     
                     obj_por_periodo[fecha_key] = segundos_a_tiempo(obj_calc) if es_tiempo and obj_calc is not None else (obj_calc if obj_calc is not None else '')
@@ -239,13 +230,14 @@ def save_valor():
         data = request.json
         valor = data['valor']
         
-        # Convertir formato HH:MM:SS a horas decimales si es necesario
         if valor is not None and valor != '' and ':' in str(valor):
             segundos = tiempo_a_segundos(valor)
             if segundos is not None:
                 valor = segundos / 3600.0
                 
-        set_valor(data['kpi_id'], data['fecha'], data['tipo'], valor)
+        # Asegurar que el ID sea entero para PostgreSQL
+        kpi_id = int(data['kpi_id'])
+        set_valor(kpi_id, data['fecha'], data['tipo'], valor)
         return jsonify({'ok': True})
     except Exception as e:
         import traceback
@@ -335,8 +327,6 @@ def api_eliminar_periodo(periodo_id):
     return jsonify({'ok': True})
 
 
-# ── COMENTARIOS ──────────────────────────────────────────────────────────────
-
 @app.route('/api/comentario', methods=['POST'])
 def guardar_comentario_route():
     data = request.json
@@ -354,8 +344,6 @@ def guardar_comentario_route():
 def obtener_comentario_route(kpi_id, fecha, tipo):
     return jsonify(obtener_comentario(kpi_id, fecha, tipo))
 
-
-# ── ACCION LOG ───────────────────────────────────────────────────────────────
 
 @app.route('/api/acciones', methods=['GET'])
 def listar_acciones():
@@ -404,18 +392,14 @@ def agregar_opcion_menu_route():
     return jsonify({'ok': True})
 
 
-# ── FUNCIONES DE EXPORTACIÓN E IMPORTACIÓN CON XLSX ─────────────────────────
-
 def estilo_excel(wb, ws, titulo=None):
     try:
         header_font = Font(bold=True, color="FFFFFF")
         header_fill = PatternFill(start_color="2C3E50", end_color="2C3E50", fill_type="solid")
         header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         thin_border = Border(
-            left=Side(style='thin'),
-            right=Side(style='thin'),
-            top=Side(style='thin'),
-            bottom=Side(style='thin')
+            left=Side(style='thin'), right=Side(style='thin'),
+            top=Side(style='thin'), bottom=Side(style='thin')
         )
         if ws.max_row > 0 and ws.max_column > 0:
             for col in range(1, ws.max_column + 1):
@@ -464,33 +448,18 @@ def exportar_maestro():
         ws.append(headers)
         for elem in elementos:
             ws.append([
-                elem.get('id', ''),
-                elem.get('tipo', ''),
-                elem.get('codigo') or '',
-                elem.get('descripcion') or '',
-                elem.get('duenio') or '',
-                elem.get('unidad') or '',
-                elem.get('calculo') or '',
-                elem.get('polaridad') or '',
-                elem.get('definicion') or '',
-                elem.get('objetivo') or '',
-                elem.get('forma_calculo') or '',
-                elem.get('excluye') or '',
-                elem.get('periodicidad') or '',
-                elem.get('fuente_info') or '',
-                elem.get('es_critico') or 'no',
-                elem.get('orden') or 0
+                elem.get('id', ''), elem.get('tipo', ''), elem.get('codigo') or '',
+                elem.get('descripcion') or '', elem.get('duenio') or '', elem.get('unidad') or '',
+                elem.get('calculo') or '', elem.get('polaridad') or '', elem.get('definicion') or '',
+                elem.get('objetivo') or '', elem.get('forma_calculo') or '', elem.get('excluye') or '',
+                elem.get('periodicidad') or '', elem.get('fuente_info') or '',
+                elem.get('es_critico') or 'no', elem.get('orden') or 0
             ])
         estilo_excel(wb, ws, "MAESTRO DE KPI - Exportación")
         output = io.BytesIO()
         wb.save(output)
         output.seek(0)
-        return send_file(
-            output,
-            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            as_attachment=True,
-            download_name='maestro_kpi.xlsx'
-        )
+        return send_file(output, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True, download_name='maestro_kpi.xlsx')
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -533,17 +502,7 @@ def exportar_valores():
                 total_obj = sum(float(v) for v in obj_data.values() if v is not None and v != '') if obj_data else 0
                 total_real = sum(float(v) for v in real_data.values() if v is not None and v != '') if real_data else 0
                 total_gatillo = sum(float(v) for v in gatillo_data.values() if v is not None and v != '') if gatillo_data else 0
-                ws_summary.append([
-                    kpi.get('codigo') or '',
-                    kpi.get('descripcion') or '',
-                    kpi.get('duenio') or '',
-                    kpi.get('unidad') or '',
-                    kpi.get('calculo') or '',
-                    kpi.get('polaridad') or '',
-                    total_obj,
-                    total_real,
-                    total_gatillo
-                ])
+                ws_summary.append([kpi.get('codigo') or '', kpi.get('descripcion') or '', kpi.get('duenio') or '', kpi.get('unidad') or '', kpi.get('calculo') or '', kpi.get('polaridad') or '', total_obj, total_real, total_gatillo])
             except Exception as e:
                 print(f"Error procesando KPI {kpi.get('id')}: {e}")
                 continue
@@ -552,12 +511,7 @@ def exportar_valores():
         output = io.BytesIO()
         wb.save(output)
         output.seek(0)
-        return send_file(
-            output,
-            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            as_attachment=True,
-            download_name='valores_kpi.xlsx'
-        )
+        return send_file(output, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True, download_name='valores_kpi.xlsx')
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -587,20 +541,13 @@ def importar_maestro():
                 continue
             try:
                 elem_data = {
-                    'tipo': str(row[1] or '').strip() or 'kpi',
-                    'codigo': str(row[2] or '').strip() or None,
-                    'descripcion': str(row[3] or '').strip() or '',
-                    'duenio': str(row[4] or '').strip() or '',
-                    'unidad': str(row[5] or '').strip() or '',
-                    'calculo': str(row[6] or '').strip() or '',
-                    'polaridad': str(row[7] or '').strip() or '',
-                    'definicion': str(row[8] or '').strip() or '',
-                    'objetivo': str(row[9] or '').strip() or '',
-                    'forma_calculo': str(row[10] or '').strip() or '',
-                    'excluye': str(row[11] or '').strip() or '',
-                    'periodicidad': str(row[12] or '').strip() or '',
-                    'fuente_info': str(row[13] or '').strip() or '',
-                    'es_critico': str(row[14] or '').strip() or 'no',
+                    'tipo': str(row[1] or '').strip() or 'kpi', 'codigo': str(row[2] or '').strip() or None,
+                    'descripcion': str(row[3] or '').strip() or '', 'duenio': str(row[4] or '').strip() or '',
+                    'unidad': str(row[5] or '').strip() or '', 'calculo': str(row[6] or '').strip() or '',
+                    'polaridad': str(row[7] or '').strip() or '', 'definicion': str(row[8] or '').strip() or '',
+                    'objetivo': str(row[9] or '').strip() or '', 'forma_calculo': str(row[10] or '').strip() or '',
+                    'excluye': str(row[11] or '').strip() or '', 'periodicidad': str(row[12] or '').strip() or '',
+                    'fuente_info': str(row[13] or '').strip() or '', 'es_critico': str(row[14] or '').strip() or 'no',
                 }
                 if elem_data['tipo'] == 'kpi':
                     if not elem_data['codigo']:
@@ -616,11 +563,7 @@ def importar_maestro():
                 elementos_importados.append(new_id)
             except Exception as e:
                 errores.append(f"Fila {row_num}: {str(e)}")
-        return jsonify({
-            'ok': True,
-            'importados': len(elementos_importados),
-            'errores': errores
-        })
+        return jsonify({'ok': True, 'importados': len(elementos_importados), 'errores': errores})
     except Exception as e:
         return jsonify({'error': f'Error al procesar el archivo: {str(e)}'}), 400
 
@@ -657,7 +600,7 @@ def importar_valores():
                     errores.append(f"Fila {row_num}: Fecha vacía")
                     continue
                 if tipo not in ['obj', 'real', 'gatillo']:
-                    errores.append(f"Fila {row_num}: Tipo inválido '{tipo}' (debe ser obj, real o gatillo)")
+                    errores.append(f"Fila {row_num}: Tipo inválido '{tipo}'")
                     continue
                 try:
                     if ':' in valor_str:
@@ -674,11 +617,7 @@ def importar_valores():
                     valores_importados += 1
             except Exception as e:
                 errores.append(f"Fila {row_num}: {str(e)}")
-        return jsonify({
-            'ok': True,
-            'importados': valores_importados,
-            'errores': errores
-        })
+        return jsonify({'ok': True, 'importados': valores_importados, 'errores': errores})
     except Exception as e:
         return jsonify({'error': f'Error al procesar el archivo: {str(e)}'}), 400
 
@@ -688,45 +627,16 @@ def plantilla_maestro():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Plantilla Maestro KPI"
-    headers = ['id', 'tipo', 'codigo', 'descripcion', 'duenio', 'unidad', 'calculo',
-               'polaridad', 'definicion', 'objetivo', 'forma_calculo', 'excluye',
-               'periodicidad', 'fuente_info', 'es_critico', 'orden']
+    headers = ['id', 'tipo', 'codigo', 'descripcion', 'duenio', 'unidad', 'calculo', 'polaridad', 'definicion', 'objetivo', 'forma_calculo', 'excluye', 'periodicidad', 'fuente_info', 'es_critico', 'orden']
     ws.append(headers)
-    ws.append(['', 'kpi', '1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', 
-               '#', 'suma', '▼', 'Número de lesiones que modifican tarea', 
-               'Reducir a 0', 'Suma de eventos', 'Ninguna', 'diaria', 'Registro interno', 'no', ''])
+    ws.append(['', 'kpi', '1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'Número de lesiones', 'Reducir a 0', 'Suma', 'Ninguna', 'diaria', 'Registro interno', 'no', ''])
     ws.append(['', 'separador', '', 'SEGURIDAD', '', '', '', '', '', '', '', '', '', '', '', ''])
-    ws.append(['', 'kpi', '1.2', 'Días sin accidentes', 'Ref Seguridad',
-               '#', 'suma', '▲', 'Días consecutivos sin accidentes',
-               'Mantener tendencia', 'Conteo diario', 'Ninguna', 'diaria', 'Registro interno', 'no', ''])
-    estilo_excel(wb, ws, "PLANTILLA MAESTRO KPI - Complete los datos")
-    ws_inst = wb.create_sheet("Instrucciones")
-    ws_inst.append(["INSTRUCCIONES PARA COMPLETAR LA PLANTILLA MAESTRO KPI"])
-    ws_inst.append([""])
-    ws_inst.append(["1. Complete los datos en la hoja 'Plantilla Maestro KPI'"])
-    ws_inst.append(["2. No modifique la estructura de columnas (16 columnas)"])
-    ws_inst.append(["3. Para KPIs, el campo 'codigo' es obligatorio y debe ser único"])
-    ws_inst.append(["4. Para separadores, solo complete 'tipo' (separador) y 'descripcion'"])
-    ws_inst.append(["5. Periodicidad: diaria, semanal, mensual (puede combinar con comas)"])
-    ws_inst.append(["6. Es_critico: 'si' o 'no'"])
-    ws_inst.append(["7. Los campos marcados con * son obligatorios para KPIs"])
-    ws_inst.append([""])
-    ws_inst.append(["Campos obligatorios (*): codigo, descripcion, duenio, unidad, calculo,"])
-    ws_inst.append(["polaridad, definicion, objetivo, forma_calculo, excluye, periodicidad,"])
-    ws_inst.append(["fuente_info"])
-    for row in ws_inst.iter_rows():
-        for cell in row:
-            cell.alignment = Alignment(horizontal="left", vertical="center")
-    ws_inst.column_dimensions['A'].width = 60
+    ws.append(['', 'kpi', '1.2', 'Días sin accidentes', 'Ref Seguridad', '#', 'suma', '▲', 'Días consecutivos', 'Mantener', 'Conteo', 'Ninguna', 'diaria', 'Registro', 'no', ''])
+    estilo_excel(wb, ws, "PLANTILLA MAESTRO KPI")
     output = io.BytesIO()
     wb.save(output)
     output.seek(0)
-    return send_file(
-        output,
-        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        as_attachment=True,
-        download_name='plantilla_maestro_kpi.xlsx'
-    )
+    return send_file(output, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True, download_name='plantilla_maestro_kpi.xlsx')
 
 
 @app.route('/api/plantilla/valores', methods=['GET'])
@@ -737,40 +647,11 @@ def plantilla_valores():
     ws.append(['kpi_id', 'codigo', 'descripcion', 'fecha', 'tipo', 'valor'])
     ws.append(['', '1.1', 'Lesiones con tarea modificada', '2026-01-01', 'obj', '0'])
     ws.append(['', '1.1', 'Lesiones con tarea modificada', '2026-01-01', 'real', '0'])
-    ws.append(['', '1.1', 'Lesiones con tarea modificada', '2026-01-01', 'gatillo', '3'])
-    ws.append(['', '1.1', 'Lesiones con tarea modificada', '2026-01-02', 'obj', '0'])
-    ws.append(['', '1.1', 'Lesiones con tarea modificada', '2026-01-02', 'real', '1'])
-    ws.append(['', '1.2', 'Días sin accidentes', '2026-01-01', 'obj', '0'])
-    ws.append(['', '1.2', 'Días sin accidentes', '2026-01-01', 'real', '5'])
-    estilo_excel(wb, ws, "PLANTILLA VALORES KPI - Complete los datos")
-    ws_inst = wb.create_sheet("Instrucciones")
-    ws_inst.append(["INSTRUCCIONES PARA COMPLETAR LA PLANTILLA VALORES KPI"])
-    ws_inst.append([""])
-    ws_inst.append(["1. Complete los datos en la hoja 'Plantilla Valores'"])
-    ws_inst.append(["2. El campo 'codigo' debe coincidir con el código de un KPI existente"])
-    ws_inst.append(["3. La 'descripcion' es opcional y solo para referencia"])
-    ws_inst.append(["4. El campo 'fecha' debe tener formato YYYY-MM-DD"])
-    ws_inst.append(["5. El campo 'tipo' debe ser: obj, real o gatillo"])
-    ws_inst.append(["6. El campo 'valor' debe ser numérico"])
-    ws_inst.append(["7. Si el valor está vacío, se ignorará la fila"])
-    ws_inst.append([""])
-    ws_inst.append(["Tipo de valores:"])
-    ws_inst.append(["  - obj: Valor objetivo (meta)"])
-    ws_inst.append(["  - real: Valor real (medición)"])
-    ws_inst.append(["  - gatillo: Valor de gatillo (solo para KPIs críticos)"])
-    for row in ws_inst.iter_rows():
-        for cell in row:
-            cell.alignment = Alignment(horizontal="left", vertical="center")
-    ws_inst.column_dimensions['A'].width = 60
+    estilo_excel(wb, ws, "PLANTILLA VALORES KPI")
     output = io.BytesIO()
     wb.save(output)
     output.seek(0)
-    return send_file(
-        output,
-        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        as_attachment=True,
-        download_name='plantilla_valores_kpi.xlsx'
-    )
+    return send_file(output, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True, download_name='plantilla_valores_kpi.xlsx')
 
 
 if __name__ == '__main__':
