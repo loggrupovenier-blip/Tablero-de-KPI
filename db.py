@@ -1,14 +1,40 @@
 import os
+import time
 import sqlite3
 from datetime import datetime
 
-# ── Detectar si usar PostgreSQL o SQLite ─────────────────────────────────────
-DATABASE_URL = os.environ.get('DATABASE_URL', '')
+# ── Detectar si usar PostgreSQL (Neon) o SQLite ──────────────────────────────
+def _buscar_database_url():
+    """
+    Busca la cadena de conexión de Neon. Acepta DATABASE_URL (la que usa la app)
+    y los nombres que crea la integración Neon/Vercel automáticamente.
+    """
+    for nombre in ('DATABASE_URL', 'POSTGRES_URL', 'DATABASE_URL_UNPOOLED',
+                   'POSTGRES_URL_NON_POOLING', 'POSTGRES_PRISMA_URL'):
+        valor = os.environ.get(nombre, '').strip()
+        if valor:
+            return valor
+    return ''
+
+
+DATABASE_URL = _buscar_database_url()
+EN_NUBE = bool(os.environ.get('VERCEL') or os.environ.get('RENDER'))
 
 if DATABASE_URL:
+    # Neon exige SSL
+    if 'sslmode=' not in DATABASE_URL:
+        DATABASE_URL += ('&' if '?' in DATABASE_URL else '?') + 'sslmode=require'
     import psycopg2
     import psycopg2.extras
     USE_PG = True
+elif EN_NUBE:
+    # En Vercel el disco es efímero/solo lectura: usar SQLite haría que los datos
+    # se pierdan. Mejor frenar con un error claro que perder datos en silencio.
+    raise RuntimeError(
+        "No se encontró DATABASE_URL en las variables de entorno de Vercel. "
+        "Agregala en Project Settings > Environment Variables (cadena de conexión de Neon) "
+        "y volvé a desplegar."
+    )
 else:
     USE_PG = False
     DB_NAME = 'kpi.db'
@@ -16,8 +42,15 @@ else:
 
 def get_conn():
     if USE_PG:
-        conn = psycopg2.connect(DATABASE_URL)
-        return conn
+        # Neon suspende la base cuando está inactiva: reintentamos si la primera conexión falla
+        ultimo_error = None
+        for intento in range(3):
+            try:
+                return psycopg2.connect(DATABASE_URL, connect_timeout=10)
+            except psycopg2.OperationalError as e:
+                ultimo_error = e
+                time.sleep(1.5)
+        raise ultimo_error
     else:
         return sqlite3.connect(DB_NAME)
 
