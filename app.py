@@ -23,6 +23,68 @@ from dates import obtener_estructura_periodos
 app = Flask(__name__)
 init_db()
 
+@app.after_request
+def sin_cache(resp):
+    """Evita que el navegador o Vercel guarden en caché las respuestas de la API
+    (así siempre se ven los datos reales de la base)."""
+    if request.path.startswith('/api/'):
+        resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        resp.headers['Pragma'] = 'no-cache'
+    return resp
+
+
+@app.route('/api/db_status')
+def api_db_status():
+    """Diagnóstico: muestra a qué base se conecta la app y cuántos valores hay guardados."""
+    try:
+        import db as _db
+        conn = _db.get_conn()
+        c = conn.cursor()
+        c.execute("SELECT COUNT(*) FROM valores")
+        total_valores = c.fetchone()[0]
+        c.execute("SELECT COUNT(*) FROM maestro_kpi")
+        total_kpis = c.fetchone()[0]
+        conn.close()
+        return jsonify({
+            'motor': 'PostgreSQL (Neon)' if _db.USE_PG else 'SQLite (LOCAL - los datos NO persisten en Vercel)',
+            'total_valores': total_valores,
+            'total_elementos_maestro': total_kpis
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.after_request
+def sin_cache(resp):
+    """Evita que el navegador o Vercel guarden en caché las respuestas de la API
+    (así siempre se ven los datos reales de la base)."""
+    if request.path.startswith('/api/'):
+        resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        resp.headers['Pragma'] = 'no-cache'
+    return resp
+
+
+@app.route('/api/db_status')
+def api_db_status():
+    """Diagnóstico: muestra a qué base se conecta la app y cuántos valores hay guardados."""
+    try:
+        import db as _db
+        conn = _db.get_conn()
+        c = conn.cursor()
+        c.execute("SELECT COUNT(*) FROM valores")
+        total_valores = c.fetchone()[0]
+        c.execute("SELECT COUNT(*) FROM maestro_kpi")
+        total_kpis = c.fetchone()[0]
+        conn.close()
+        return jsonify({
+            'motor': 'PostgreSQL (Neon)' if _db.USE_PG else 'SQLite (LOCAL - los datos NO persisten en Vercel)',
+            'total_valores': total_valores,
+            'total_elementos_maestro': total_kpis
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 # ── FUNCIONES AUXILIARES PARA FORMATO HH:MM:SS ──────────────────────────────
 
 def tiempo_a_segundos(valor):
