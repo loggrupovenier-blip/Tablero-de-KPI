@@ -751,26 +751,60 @@
         setTimeout(() => { ajustarStickyHeader(); ajustarStickyCols(); }, 50);
     }
 
+    // ── MODIFICACIÓN PARA HH:MM:SS ──────────────────────────────────────────
     function parsearValor(txt, unidad) {
         if (txt === '' || txt === null || txt === undefined) return null;
         txt = String(txt).trim();
         if (txt === '') return null;
         let num;
-        if (unidad === '%') num = parseFloat(txt.replace('%','')) / 100;
-        else if (unidad === '$') num = parseFloat(txt.replace('$','').replace(',',''));
-        else num = parseFloat(txt);
+        
+        if (unidad === 'HH:MM:SS') {
+            const txtLimpio = txt.replace(/\./g, ':'); // Convierte "9.2.4" a "9:2:4"
+            const partes = txtLimpio.split(':');
+            if (partes.length === 3) {
+                num = parseFloat(partes[0]) + parseFloat(partes[1])/60 + parseFloat(partes[2])/3600;
+            } else if (partes.length === 2) {
+                num = parseFloat(partes[0]) + parseFloat(partes[1])/60;
+            } else {
+                num = parseFloat(txt);
+            }
+        } else if (unidad === '%') {
+            num = parseFloat(txt.replace('%','')) / 100;
+        } else if (unidad === '$') {
+            num = parseFloat(txt.replace('$','').replace(',',''));
+        } else {
+            num = parseFloat(txt);
+        }
+        
         return isNaN(num) ? null : num;
     }
 
     function formatearValor(valor, unidad) {
-        if (valor === '' || valor === null || valor === undefined || isNaN(valor)) return '';
+        if (valor === '' || valor === null || valor === undefined) return '';
+        
+        if (unidad === 'HH:MM:SS') {
+            // Si ya viene con formato de texto desde el backend (ej: "09:02:04")
+            if (typeof valor === 'string' && valor.includes(':')) return valor;
+            
+            // Si es un decimal (ej: 9.034), lo convertimos a HH:MM:SS
+            const num = parseFloat(valor);
+            if (isNaN(num)) return '';
+            const totalSeconds = Math.round(num * 3600);
+            const h = Math.floor(totalSeconds / 3600);
+            const m = Math.floor((totalSeconds % 3600) / 60);
+            const s = totalSeconds % 60;
+            return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+        
         const num = parseFloat(valor);
+        if (isNaN(num)) return '';
         if (unidad === '#') return Math.round(num).toString();
         if (unidad === '0.00') return num.toFixed(2);
         if (unidad === '%') return (num * 100).toFixed(2) + '%';
         if (unidad === '$') return '$' + Math.round(num).toString();
         return num.toString();
     }
+    // ────────────────────────────────────────────────────────────────────────
 
     function renderizarTablero() {
         const container = document.getElementById('tableroContainer');
@@ -817,7 +851,7 @@
         for (let elem of elementos) {
             if (elem.tipo === 'separador') {
                 html += `<tr class="separador-fila">`;
-                html += `<td class="sticky-col" data-col-index="0"> </td>`;
+                html += `<td class="sticky-col" data-col-index="0"> </td>`;
                 html += `<td class="sticky-col" colspan="8" data-col-index="1">${escapeHtml(elem.descripcion || '---')}</td>`;
                 html += `<td colspan="${numPeriodos}"></td>`;
                 html += `</tr>`;
