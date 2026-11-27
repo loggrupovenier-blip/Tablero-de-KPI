@@ -184,7 +184,9 @@ def api_tablero():
             
             if tipo_reunion == 'diaria':
                 for p in periodos_json:
-                    fecha_key = p['fecha_inicio']
+                    # CORRECCIÓN: Extraer solo YYYY-MM-DD para que coincida con lo que busca el frontend
+                    fecha_key = p['fecha_inicio'].split('T')[0] 
+                    
                     v_obj = obj_guardado.get(fecha_key, '')
                     v_real = real_guardado.get(fecha_key, '')
                     v_gat = gatillo_guardado.get(fecha_key, '')
@@ -204,7 +206,8 @@ def api_tablero():
                         print(f"Error agregando periodo '{p.get('nombre')}' del KPI {kpi.get('id')}: {e}")
                         obj_calc = real_calc = gatillo_calc = None
                     
-                    fecha_key = p['fecha_inicio']
+                    # CORRECCIÓN: Extraer solo YYYY-MM-DD
+                    fecha_key = p['fecha_inicio'].split('T')[0]
                     
                     obj_por_periodo[fecha_key] = segundos_a_tiempo(obj_calc) if es_tiempo and obj_calc is not None else (obj_calc if obj_calc is not None else '')
                     real_por_periodo[fecha_key] = segundos_a_tiempo(real_calc) if es_tiempo and real_calc is not None else (real_calc if real_calc is not None else '')
@@ -232,17 +235,22 @@ def api_tablero():
 
 @app.route('/api/valor', methods=['POST'])
 def save_valor():
-    data = request.json
-    valor = data['valor']
-    # El DB guarda como REAL, así que si viene en formato HH:MM:SS lo pasamos a horas decimales
-    # para que no falle el float() en db.py
-    if ':' in str(valor):
-        segundos = tiempo_a_segundos(valor)
-        if segundos is not None:
-            valor = segundos / 3600.0
-            
-    set_valor(data['kpi_id'], data['fecha'], data['tipo'], valor)
-    return jsonify({'ok': True})
+    try:
+        data = request.json
+        valor = data['valor']
+        
+        # Convertir formato HH:MM:SS a horas decimales si es necesario
+        if valor is not None and valor != '' and ':' in str(valor):
+            segundos = tiempo_a_segundos(valor)
+            if segundos is not None:
+                valor = segundos / 3600.0
+                
+        set_valor(data['kpi_id'], data['fecha'], data['tipo'], valor)
+        return jsonify({'ok': True})
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/elementos', methods=['GET'])
