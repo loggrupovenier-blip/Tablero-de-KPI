@@ -46,6 +46,7 @@
         .modal-campo strong { display: inline-block; width: 110px; color: #2c3e50; }
         .modal-campo span { color: #333; }
         .fila-critica td:not(.valor-obj):not(.valor-real):not(.valor-gatillo):not(.mtd-val):not(.subtitulo):not(.editable) { background-color: #ffff00 !important; }
+        .fila-critica td.sticky-col:not(.valor-obj):not(.valor-real):not(.valor-gatillo):not(.mtd-val):not(.subtitulo) { background-color: #ffff00 !important; }
         .fila-critica .editable { background-color: #fff9c4 !important; }
         .fila-critica .editable:focus { background-color: #fff176 !important; }
         .editable { background-color: #fff9c4 !important; cursor: pointer; color: black !important; }
@@ -54,17 +55,36 @@
         .rojo { background-color: #f44336 !important; color: white !important; }
         .fila-critica .editable.verde { background-color: #4CAF50 !important; color: white !important; }
         .fila-critica .editable.rojo  { background-color: #f44336 !important; color: white !important; }
+        .filtro-mes { display: inline-block; margin-right: 10px; margin-bottom: 10px; background: #ecf0f1; padding: 5px 10px; border-radius: 20px; cursor: pointer; font-size: 12px; color: black; }
+        .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+        .mensaje-carga { text-align: center; padding: 20px; }
+        .boton-maestro { background: #8e44ad !important; }
+        .boton-maestro:hover { background: #732d91 !important; }
+        .boton-accion-log { background: #e67e22 !important; }
+        .boton-accion-log:hover { background: #d35400 !important; }
         .separador-fila td { background-color: #ffa500 !important; color: black !important; font-weight: bold; text-align: left !important; }
         .separador-fila td.sticky-col { background-color: #ffa500 !important; }
         .top-bar { display: flex; align-items: center; justify-content: space-between; background: linear-gradient(135deg, #1a2a3a, #2c3e50); padding: 8px 20px; border-radius: 10px; margin: 10px 0 15px 0; gap: 10px; flex-wrap: nowrap; min-height: 48px; }
         .top-bar .left-section { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
         .top-bar .left-section h2 { margin: 0; font-size: 1.1rem; color: white; font-weight: 600; white-space: nowrap; }
+        .top-bar .left-section .btn-ayuda { background: #3498db; color: white; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .top-bar .left-section .btn-ayuda:hover { background: #2980b9; }
         .top-bar .center-section { display: flex; align-items: center; gap: 12px; flex: 1; justify-content: center; flex-wrap: nowrap; }
         .top-bar .center-section .dias-item { display: flex; align-items: center; gap: 5px; color: white; font-size: 0.85rem; white-space: nowrap; }
+        .top-bar .center-section .dias-item .icono { font-size: 18px; }
+        .top-bar .center-section .dias-item .label { opacity: 0.8; }
         .top-bar .center-section .dias-item .valor { font-weight: 800; color: #ffd700; background: rgba(255,215,0,0.15); padding: 0 10px; border-radius: 4px; border: 1px solid rgba(255,215,0,0.3); font-size: 1rem; min-width: 35px; text-align: center; }
+        .top-bar .center-section .fecha-item { display: flex; align-items: center; gap: 4px; color: white; font-size: 0.85rem; white-space: nowrap; }
+        .top-bar .center-section .fecha-item input { background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.25); color: white; padding: 2px 6px; border-radius: 3px; font-size: 0.8rem; cursor: pointer; width: 110px; }
+        .top-bar .center-section .fecha-item input::-webkit-calendar-picker-indicator { filter: invert(1); cursor: pointer; }
+        .top-bar .center-section .btn-actualizar { background: #ffd700; color: #1a2a3a; border: none; padding: 3px 12px; border-radius: 3px; font-weight: bold; cursor: pointer; font-size: 0.75rem; transition: 0.2s; white-space: nowrap; }
+        .top-bar .center-section .btn-actualizar:hover { background: #ffed4a; }
         .top-bar .right-section { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
         .top-bar .right-section #estado { font-size: 0.85rem; color: #6bcb77; font-weight: 500; white-space: nowrap; }
-        #toast { position: fixed; bottom: 20px; right: 20px; background: #2c3e50; color: white; padding: 12px 24px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); z-index: 9999; display: none; font-weight: bold; font-size: 14px; transition: opacity 0.3s; }
+        .top-bar .right-section .btn-ayuda { background: #3498db; color: white; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .top-bar .right-section .btn-ayuda:hover { background: #2980b9; }
+        @media (max-width: 900px) { .top-bar { flex-wrap: wrap; padding: 10px 15px; } .top-bar .center-section { flex-wrap: wrap; justify-content: center; gap: 6px 12px; } }
+        @media (max-width: 600px) { .top-bar .center-section .fecha-item input { width: 90px; } .top-bar .left-section h2 { font-size: 0.9rem; } }
     </style>
 </head>
 <body>
@@ -74,62 +94,130 @@
         <label>Año</label><select id="yearSelect"></select>
         <label>Tipo de reunión</label><select id="tipoReunionSelect"><option value="diaria">Diaria (días laborables)</option><option value="semanal">Semanal</option><option value="mensual">Mensual</option></select>
         <button id="cargarBtn">📊 Cargar tablero</button>
-        <button id="maestroBtn" style="background:#8e44ad;">📋 Maestro de KPI</button>
-        <button id="accionLogBtn" style="background:#e67e22;">📋 Accion Log</button>
+        <button id="maestroBtn" class="boton-maestro">📋 Maestro de KPI</button>
+        <button id="accionLogBtn" class="boton-accion-log">📋 Accion Log</button>
+        <hr><div id="filtrosMesesContainer"><label>Filtrar por mes</label><div id="filtrosCheckboxes"></div></div>
     </div>
 </div>
 <div class="main-content" id="mainContent">
-    <div class="toolbar" style="margin-bottom:10px;">
+    <div class="toolbar">
         <button id="toggleSidebarBtn2" style="background:#2c3e50; color:white; border:none; padding:6px 12px; border-radius:4px; font-size:0.85rem;">☰ Menú</button>
+        <span style="flex:1"></span>
     </div>
     <div class="top-bar">
         <div class="left-section">
             <h2>📊 Tablero de KPIs</h2>
+            <button class="btn-ayuda" id="btnAyudaTitulo" title="Ayuda">?</button>
         </div>
         <div class="center-section">
             <div class="dias-item">
-                <span>🛡️</span>
+                <span class="icono">🛡️</span>
                 <span class="label">Días:</span>
                 <span class="valor" id="diasAccidenteValor">--</span>
+            </div>
+            <div class="fecha-item">
+                <span>📅</span>
+                <input type="date" id="fechaAccidenteInput">
+                <button class="btn-actualizar" id="btnActualizarAccidente">Actualizar</button>
             </div>
         </div>
         <div class="right-section">
             <span id="estado">Listo</span>
+            <button class="btn-ayuda" id="btnAyudaPrincipal" title="Ayuda">?</button>
         </div>
     </div>
     <div id="tableroContainer"><div class="mensaje-carga">Seleccione año y tipo y presione "Cargar tablero"</div></div>
 </div>
 
-<div id="toast">Mensaje</div>
+<div id="modalKPI" class="modal">
+    <div class="modal-contenido">
+        <div class="modal-header">
+            <h3 id="modalTitulo">Información del KPI</h3>
+            <span class="close-modal">&times;</span>
+        </div>
+        <div id="modalBody">
+            <div class="modal-campo"><strong>Definición:</strong> <span id="modalDefinicion">---</span></div>
+            <div class="modal-campo"><strong>Objetivo:</strong> <span id="modalObjetivo">---</span></div>
+            <div class="modal-campo"><strong>Forma cálculo:</strong> <span id="modalFormaCalculo">---</span></div>
+            <div class="modal-campo"><strong>Excluye:</strong> <span id="modalExcluye">---</span></div>
+            <div class="modal-campo"><strong>Periodicidad:</strong> <span id="modalPeriodicidad">---</span></div>
+            <div class="modal-campo"><strong>Fuente:</strong> <span id="modalFuente">---</span></div>
+        </div>
+    </div>
+</div>
+
+<div id="modalAyuda" class="modal">
+    <div class="modal-contenido" style="max-width: 450px;">
+        <div class="modal-header">
+            <h3>🎓 Ayuda - ¿Cómo usar el tablero?</h3>
+            <span class="close-modal" id="closeAyudaBtn">&times;</span>
+        </div>
+        <div style="padding: 10px 0; font-size: 16px; line-height: 1.6; color: #333;">
+            <p style="margin-top: 0;">📌 <strong>Para visualizar el tablero:</strong></p>
+            <ol style="padding-left: 20px; margin-bottom: 10px;">
+                <li>Seleccionar el <strong>Año</strong> que querés visualizar.</li>
+                <li>Seleccionar el <strong>Tipo de reunión</strong> (Diaria, Semanal o Mensual).</li>
+                <li>Presionar el botón <strong>"📊 Cargar tablero"</strong>.</li>
+            </ol>
+            <p style="margin-bottom: 0; font-size: 14px; color: #666; background: #f0f4f8; padding: 10px; border-radius: 6px;">
+                💡 <strong>Tip:</strong> Podés editar los valores haciendo clic en las celdas amarillas. 
+            </p>
+        </div>
+        <div style="text-align: right; margin-top: 15px;">
+            <button id="btnEntendido" style="background: #3498db; color: white; border: none; padding: 8px 25px; border-radius: 4px; font-weight: bold; cursor: pointer;">¡Entendido!</button>
+        </div>
+    </div>
+</div>
+
+<div id="modalComentario" class="modal" style="display:none; position:fixed; z-index:2000; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5); backdrop-filter:blur(2px);">
+    <div class="modal-contenido" style="background:#fefefe; margin:5% auto; padding:20px; border-radius:12px; width:90%; max-width:500px; box-shadow:0 4px 20px rgba(0,0,0,0.3); font-family:'Segoe UI',sans-serif; position:relative;">
+        <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #3498db; padding-bottom:8px; margin-bottom:15px;">
+            <h3 style="margin:0; color:#2c3e50;">💬 Comentario</h3>
+            <span class="close-modal" id="closeComentarioBtn" style="font-size:28px; font-weight:bold; cursor:pointer; color:#aaa;">&times;</span>
+        </div>
+        <div style="padding:10px 0;">
+            <p style="font-size:13px; color:#555; margin-bottom:8px;">
+                <strong>KPI:</strong> <span id="comentarioKpiInfo">---</span><br>
+                <strong>Fecha:</strong> <span id="comentarioFechaInfo">---</span><br>
+                <strong>Tipo:</strong> <span id="comentarioTipoInfo">---</span>
+            </p>
+            <label style="font-weight:bold;">Comentario:</label>
+            <textarea id="comentarioTexto" rows="3" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; font-family:inherit;"></textarea>
+            <label style="font-weight:bold; margin-top:10px; display:block;">Plan de acción asociado:</label>
+            <textarea id="comentarioPlan" rows="2" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; font-family:inherit;"></textarea>
+            <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:15px;">
+                <button class="btn btn-cancelar" onclick="cerrarModalComentario()" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#95a5a6; color:white;">Cancelar</button>
+                <button class="btn btn-guardar" id="guardarComentarioBtn" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#27ae60; color:white;">Guardar</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <script>
     let currentData = null;
-    let tipoVistaActual = 'diaria';
+    let filtroMesesActivos = new Set();
 
-    const yearSelect = document.getElementById('yearSelect');
-    const tipoSelect = document.getElementById('tipoReunionSelect');
-    const cargarBtn = document.getElementById('cargarBtn');
-    const sidebar = document.getElementById('sidebar');
-    const mainContent = document.getElementById('mainContent');
-    const toastEl = document.getElementById('toast');
-
-    function mostrarToast(msg, color = '#2c3e50') {
-        toastEl.textContent = msg;
-        toastEl.style.background = color;
-        toastEl.style.display = 'block';
-        toastEl.style.opacity = '1';
-        setTimeout(() => {
-            toastEl.style.opacity = '0';
-            setTimeout(() => toastEl.style.display = 'none', 300);
-        }, 2500);
-    }
+    const yearSelect    = document.getElementById('yearSelect');
+    const tipoSelect    = document.getElementById('tipoReunionSelect');
+    const cargarBtn     = document.getElementById('cargarBtn');
+    const maestroBtn    = document.getElementById('maestroBtn');
+    const accionLogBtn  = document.getElementById('accionLogBtn');
+    const sidebar       = document.getElementById('sidebar');
+    const mainContent   = document.getElementById('mainContent');
+    const filtrosDiv    = document.getElementById('filtrosCheckboxes');
+    const modal         = document.getElementById('modalKPI');
+    const closeModalBtn = document.querySelector('.close-modal');
+    const modalAyuda    = document.getElementById('modalAyuda');
+    const closeAyudaBtn = document.getElementById('closeAyudaBtn');
+    const btnEntendido  = document.getElementById('btnEntendido');
 
     function inicializarAnios() {
         const añoActual = new Date().getFullYear();
         yearSelect.innerHTML = '';
         for (let año = añoActual - 2; año <= añoActual + 2; año++) {
             const option = document.createElement('option');
-            option.value = año; option.textContent = año;
+            option.value = año;
+            option.textContent = año;
             if (año === añoActual) option.selected = true;
             yearSelect.appendChild(option);
         }
@@ -139,173 +227,556 @@
     function toggleSidebar() { sidebar.classList.toggle('collapsed'); mainContent.classList.toggle('expanded'); }
     document.getElementById('toggleSidebarBtn').addEventListener('click', toggleSidebar);
     document.getElementById('toggleSidebarBtn2').addEventListener('click', toggleSidebar);
-    
-    document.getElementById('maestroBtn').addEventListener('click', () => { window.location.href = '/maestro'; });
-    document.getElementById('accionLogBtn').addEventListener('click', () => { window.open('/accion_log', '_blank'); });
+    maestroBtn.addEventListener('click', () => { window.location.href = '/maestro'; });
+    accionLogBtn.addEventListener('click', () => { window.open('/accion_log', '_blank'); });
 
-    cargarBtn.addEventListener('click', async () => {
-        const year = yearSelect.value;
-        tipoVistaActual = tipoSelect.value;
-        cargarBtn.textContent = '⏳ Cargando...';
-        cargarBtn.disabled = true;
-        
-        try {
-            const resp = await fetch(`/api/tablero?year=${year}&tipo=${tipoVistaActual}`);
-            currentData = await resp.json();
-            renderizarTablero();
-            mostrarToast('Tablero cargado exitosamente', '#4CAF50');
-        } catch(e) {
-            mostrarToast('Error al cargar el tablero', '#e74c3c');
-            console.error(e);
-        } finally {
-            cargarBtn.textContent = '📊 Cargar tablero';
-            cargarBtn.disabled = false;
-        }
+    function mostrarAyuda() { modalAyuda.style.display = 'block'; }
+    function cerrarAyuda() { modalAyuda.style.display = 'none'; }
+
+    document.getElementById('btnAyudaPrincipal').addEventListener('click', mostrarAyuda);
+    document.getElementById('btnAyudaTitulo').addEventListener('click', mostrarAyuda);
+    closeAyudaBtn.addEventListener('click', cerrarAyuda);
+    btnEntendido.addEventListener('click', cerrarAyuda);
+    window.addEventListener('click', (e) => {
+        if (e.target === modalAyuda) cerrarAyuda();
+        if (e.target === modal) modal.style.display = 'none';
     });
+
+    function mostrarModal(kpi) {
+        document.getElementById('modalTitulo').innerText = `${kpi.codigo} - ${kpi.descripcion}`;
+        document.getElementById('modalDefinicion').innerText = kpi.definicion || 'No definida';
+        document.getElementById('modalObjetivo').innerText = kpi.objetivo || 'No definido';
+        document.getElementById('modalFormaCalculo').innerText = kpi.forma_calculo || kpi.calculo || 'No especificado';
+        document.getElementById('modalExcluye').innerText = kpi.excluye || 'Ninguno';
+        document.getElementById('modalPeriodicidad').innerText = kpi.periodicidad || (tipoSelect.value === 'diaria' ? 'Diaria' : tipoSelect.value === 'semanal' ? 'Semanal' : 'Mensual');
+        document.getElementById('modalFuente').innerText = kpi.fuente || 'No especificada';
+        modal.style.display = 'block';
+    }
+
+    closeModalBtn.onclick = () => { modal.style.display = 'none'; };
+
+    function calcularDiasAccidente(fechaAccidente) {
+        if (!fechaAccidente) return null;
+        const hoy = new Date();
+        hoy.setHours(0, 0, 0, 0);
+        const fecha = new Date(fechaAccidente + 'T00:00:00');
+        if (isNaN(fecha.getTime())) return null;
+        const diffTime = hoy.getTime() - fecha.getTime();
+        if (diffTime < 0) return 0;
+        return Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    }
+
+    function actualizarDiasAccidente() {
+        const input = document.getElementById('fechaAccidenteInput');
+        const valorElement = document.getElementById('diasAccidenteValor');
+        const fecha = input.value;
+        if (!fecha) { valorElement.textContent = '--'; return; }
+        const dias = calcularDiasAccidente(fecha);
+        if (dias === null) { valorElement.textContent = '--'; return; }
+        valorElement.textContent = dias;
+        try { localStorage.setItem('fechaUltimoAccidente', fecha); } catch(e) {}
+    }
+
+    function cargarFechaGuardada() {
+        try {
+            const fechaGuardada = localStorage.getItem('fechaUltimoAccidente');
+            if (fechaGuardada) {
+                document.getElementById('fechaAccidenteInput').value = fechaGuardada;
+                actualizarDiasAccidente();
+            }
+        } catch(e) {}
+    }
+
+    document.getElementById('fechaAccidenteInput').addEventListener('change', actualizarDiasAccidente);
+    document.getElementById('btnActualizarAccidente').addEventListener('click', actualizarDiasAccidente);
+    cargarFechaGuardada();
+
+    function ajustarStickyHeader() {
+        const tabla = document.getElementById('tablaKPI');
+        if (!tabla) return;
+        const primeraFila = tabla.querySelector('thead tr:first-child');
+        if (!primeraFila) return;
+        const altura = primeraFila.getBoundingClientRect().height;
+        tabla.querySelectorAll('thead tr:first-child th').forEach(th => { th.style.top = '0px'; });
+        tabla.querySelectorAll('thead tr:nth-child(2) th').forEach(th => { th.style.top = altura + 'px'; });
+    }
+
+    function ajustarStickyCols() {
+        const tabla = document.getElementById('tablaKPI');
+        if (!tabla) return;
+        const filaObj = tabla.querySelector('tbody tr.fila-obj');
+        if (!filaObj) return;
+        const celdasRef = filaObj.querySelectorAll('.sticky-col');
+        if (celdasRef.length < 9) return;
+        const lefts = [];
+        let acum = 0;
+        for (let i = 0; i < 9; i++) { lefts.push(acum); acum += celdasRef[i].offsetWidth; }
+        tabla.querySelectorAll('.sticky-col[data-col-index]').forEach(cel => {
+            const idx = parseInt(cel.getAttribute('data-col-index'));
+            if (!isNaN(idx) && idx < lefts.length) { cel.style.left = lefts[idx] + 'px'; }
+        });
+    }
+
+    function vincularScrollTable() {
+        const contenedor = document.querySelector('.table-container');
+        if (!contenedor) return;
+        contenedor.removeEventListener('scroll', manejarScrollTable);
+        contenedor.addEventListener('scroll', manejarScrollTable);
+    }
+
+    function manejarScrollTable() { ajustarStickyCols(); ajustarStickyHeader(); }
+
+    async function cargarTablero() {
+        const year = yearSelect.value, tipo = tipoSelect.value;
+        const estadoSpan = document.getElementById('estado');
+        estadoSpan.innerText = 'Cargando...';
+        try {
+            const resp = await fetch(`/api/tablero?year=${year}&tipo=${tipo}`);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const data = await resp.json();
+            if (!data.mesesUnicos || !Array.isArray(data.mesesUnicos)) throw new Error('No se recibieron meses');
+            currentData = data;
+            construirFiltrosMeses(data.mesesUnicos);
+            renderizarTablero();
+            estadoSpan.innerText = 'Listo';
+        } catch(err) {
+            console.error(err);
+            estadoSpan.innerText = 'Error';
+            document.getElementById('tableroContainer').innerHTML = `<div class="mensaje-carga">Error: ${err.message}</div>`;
+        }
+    }
+
+    function construirFiltrosMeses(meses) {
+        filtrosDiv.innerHTML = '';
+        filtroMesesActivos.clear();
+        const todosLabel = document.createElement('label');
+        todosLabel.className = 'filtro-mes';
+        todosLabel.innerHTML = '<input type="checkbox" value="todos" checked> Todos';
+        const todosChk = todosLabel.querySelector('input');
+        todosChk.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                document.querySelectorAll('#filtrosCheckboxes input[value!="todos"]').forEach(cb => cb.checked = false);
+                filtroMesesActivos.clear();
+            } else { if (filtroMesesActivos.size === 0) e.target.checked = true; }
+            aplicarFiltroMes();
+        });
+        filtrosDiv.appendChild(todosLabel);
+        meses.forEach(mes => {
+            const mesLower = mes.toLowerCase();
+            const label = document.createElement('label');
+            label.className = 'filtro-mes';
+            label.innerHTML = `<input type="checkbox" value="${mesLower}"> ${mes}`;
+            const chk = label.querySelector('input');
+            chk.addEventListener('change', (e) => {
+                const todosChk = document.querySelector('#filtrosCheckboxes input[value="todos"]');
+                if (e.target.checked) { todosChk.checked = false; filtroMesesActivos.add(mesLower); }
+                else { filtroMesesActivos.delete(mesLower); }
+                if (filtroMesesActivos.size === 0) todosChk.checked = true;
+                aplicarFiltroMes();
+            });
+            filtrosDiv.appendChild(label);
+        });
+    }
+
+    function aplicarFiltroMes() {
+        if (!currentData) return;
+        const mostrarTodo = filtroMesesActivos.size === 0;
+        document.querySelectorAll('#tablaKPI th[class*="mes-"], #tablaKPI td[class*="mes-"]').forEach(col => {
+            const clase = Array.from(col.classList).find(c => c.startsWith('mes-'));
+            if (clase) {
+                const mes = clase.replace('mes-', '');
+                col.style.display = (mostrarTodo || filtroMesesActivos.has(mes)) ? '' : 'none';
+            }
+        });
+        recalcularMTD();
+        setTimeout(() => { ajustarStickyHeader(); ajustarStickyCols(); }, 50);
+    }
+
+    function parsearValor(txt, unidad) {
+        if (txt === '' || txt === null || txt === undefined) return null;
+        txt = String(txt).trim();
+        if (txt === '') return null;
+        let num;
+        if (unidad === 'HH:MM:SS') {
+            const txtLimpio = txt.replace(/\./g, ':');
+            const partes = txtLimpio.split(':');
+            if (partes.length === 3) {
+                num = parseFloat(partes[0]) + parseFloat(partes[1])/60 + parseFloat(partes[2])/3600;
+            } else if (partes.length === 2) {
+                num = parseFloat(partes[0]) + parseFloat(partes[1])/60;
+            } else {
+                num = parseFloat(txt);
+            }
+        } else if (unidad === '%') {
+            num = parseFloat(txt.replace('%','')) / 100;
+        } else if (unidad === '$') {
+            num = parseFloat(txt.replace('$','').replace(',',''));
+        } else {
+            num = parseFloat(txt);
+        }
+        return isNaN(num) ? null : num;
+    }
+
+    function formatearValor(valor, unidad) {
+        if (valor === '' || valor === null || valor === undefined) return '';
+        if (unidad === 'HH:MM:SS') {
+            if (typeof valor === 'string' && valor.includes(':')) return valor;
+            const num = parseFloat(valor);
+            if (isNaN(num)) return '';
+            const totalSeconds = Math.round(num * 3600);
+            const h = Math.floor(totalSeconds / 3600);
+            const m = Math.floor((totalSeconds % 3600) / 60);
+            const s = totalSeconds % 60;
+            return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+        const num = parseFloat(valor);
+        if (isNaN(num)) return '';
+        if (unidad === '#') return Math.round(num).toString();
+        if (unidad === '0.00') return num.toFixed(2);
+        if (unidad === '%') return (num * 100).toFixed(2) + '%';
+        if (unidad === '$') return '$' + Math.round(num).toString();
+        return num.toString();
+    }
 
     function renderizarTablero() {
         const container = document.getElementById('tableroContainer');
-        if (!currentData || !currentData.periodos || currentData.periodos.length === 0) {
-            container.innerHTML = '<div class="mensaje-carga">No hay datos para mostrar en este período.</div>';
+        const { periodos, elementos, valoresObj, valoresReal, valoresGatillo } = currentData;
+        const esDiaria = tipoSelect.value === 'diaria';
+        const numPeriodos = periodos.length;
+
+        if (!periodos || periodos.length === 0) {
+            container.innerHTML = '<div class="mensaje-carga">No hay períodos</div>';
             return;
         }
 
-        let html = '<div class="table-container"><table><thead>';
-        
-        // Cabecera Meses
+        let html = '<div class="table-container"><table id="tablaKPI"><thead>';
         html += '<tr>';
-        html += '<th class="sticky-col" rowspan="2" style="min-width:250px; text-align:left; padding-left:15px;">KPI / Indicador</th>';
-        
-        let mesesAgrupados = [];
-        let mesActual = null;
-        let countMes = 0;
-        
-        currentData.periodos.forEach(p => {
-            if (p.clase_mes !== mesActual) {
-                if (mesActual !== null) mesesAgrupados.push({ nombre: mesActual, colspan: countMes });
-                mesActual = p.clase_mes;
-                countMes = 1;
+        html += '<th class="sticky-col" rowspan="2" data-col-index="0">🔍</th>';
+        html += '<th class="sticky-col" rowspan="2" data-col-index="1">Dueño</th>';
+        html += '<th class="sticky-col" rowspan="2" data-col-index="2">Código</th>';
+        html += '<th class="sticky-col" rowspan="2" data-col-index="3">Descripción</th>';
+        html += '<th class="sticky-col" rowspan="2" data-col-index="4">Unidad</th>';
+        html += '<th class="sticky-col" rowspan="2" data-col-index="5">Cálculo</th>';
+        html += '<th class="sticky-col" rowspan="2" data-col-index="6">Polaridad</th>';
+        html += '<th colspan="2" class="sticky-col" data-col-index="7">MTD</th>';
+        for (let p of periodos) {
+            if (esDiaria) {
+                html += `<th class="mes-${p.clase_mes}">${escapeHtml(p.nombre)}</th>`;
             } else {
-                countMes++;
+                html += `<th class="mes-${p.clase_mes}" rowspan="2">${escapeHtml(p.nombre)}</th>`;
             }
-        });
-        if (mesActual !== null) mesesAgrupados.push({ nombre: mesActual, colspan: countMes });
-
-        mesesAgrupados.forEach(m => {
-            html += `<th colspan="${m.colspan}" style="text-transform:capitalize;">${m.nombre}</th>`;
-        });
+        }
         html += '</tr><tr>';
-        
-        // Cabecera Periodos (Días/Semanas/Meses)
-        currentData.periodos.forEach(p => {
-            let title = tipoVistaActual === 'diaria' ? p.nombre_sub : p.nombre;
-            let fechaKey = p.fecha_inicio.split('T')[0];
-            html += `<th style="font-size:10px; cursor:pointer;" title="${p.nombre}">${title}</th>`;
-        });
+        html += '<th class="sticky-col" data-col-index="7">Valor</th>';
+        html += '<th class="sticky-col" data-col-index="8">Tipo</th>';
+        if (esDiaria) {
+            for (let p of periodos) {
+                html += `<th class="mes-${p.clase_mes}">${escapeHtml(p.nombre_sub)}</th>`;
+            }
+        }
         html += '</tr></thead><tbody>';
 
-        // Filas
-        currentData.elementos.forEach(elem => {
+        for (let elem of elementos) {
             if (elem.tipo === 'separador') {
-                html += `<tr class="separador-fila"><td colspan="${currentData.periodos.length + 1}" class="sticky-col" style="text-align:left; padding-left:15px;">${elem.descripcion}</td></tr>`;
-                return;
-            }
-
-            const isCritico = elem.es_critico === 'si';
-            const filaClass = isCritico ? 'fila-critica' : '';
-            const valoresObj = currentData.valoresObj[elem.id] || {};
-            const valoresReal = currentData.valoresReal[elem.id] || {};
-            const valoresGat = currentData.valoresGatillo[elem.id] || {};
-
-            // Fila Objetivo
-            html += `<tr class="${filaClass}">`;
-            html += `<td class="sticky-col" style="text-align:left; padding-left:15px;">${elem.codigo} - ${elem.descripcion} <span style="font-size:10px;color:#888;">(Obj)</span></td>`;
-            currentData.periodos.forEach(p => {
-                let fKey = p.fecha_inicio.split('T')[0];
-                let val = valoresObj[fKey] || '';
-                html += `<td class="valor-obj">${val}</td>`;
-            });
-            html += `</tr>`;
-
-            // Fila Real
-            html += `<tr class="${filaClass}">`;
-            html += `<td class="sticky-col" style="text-align:left; padding-left:25px; font-weight:bold;">↳ Real</td>`;
-            currentData.periodos.forEach(p => {
-                let fKey = p.fecha_inicio.split('T')[0];
-                let val = valoresReal[fKey] || '';
-                let gat = valoresGat[fKey] || '';
+                html += `<tr class="separador-fila">`;
+                html += `<td class="sticky-col" data-col-index="0"> </td>`;
+                html += `<td class="sticky-col" colspan="8" data-col-index="1">${escapeHtml(elem.descripcion || '---')}</td>`;
+                html += `<td colspan="${numPeriodos}"></td>`;
+                html += `</tr>`;
+            } else {
+                const kpi = elem;
+                const objMap  = valoresObj[kpi.id]  || {};
+                const realMap = valoresReal[kpi.id] || {};
+                const gatilloMap = (valoresGatillo && valoresGatillo[kpi.id]) ? valoresGatillo[kpi.id] : {};
+                const esCritico = kpi.es_critico === 'si';
+                const claseCritica = esCritico ? 'fila-critica' : '';
+                const polaridad = (kpi.polaridad && kpi.polaridad.trim()) ? kpi.polaridad : '▼';
+                const rowspan = esCritico ? 3 : 2;
                 
-                let colorClass = '';
-                if (val !== '' && gat !== '') {
-                    let vNum = parseFloat(val), gNum = parseFloat(gat);
-                    if (!isNaN(vNum) && !isNaN(gNum)) {
-                        if (elem.polaridad === '▼') colorClass = vNum <= gNum ? 'verde' : 'rojo';
-                        else if (elem.polaridad === '▲') colorClass = vNum >= gNum ? 'verde' : 'rojo';
+                html += `<tr class="fila-obj ${claseCritica}" data-kpi-id="${kpi.id}" data-unidad="${kpi.unidad}" data-calculo="${kpi.calculo}" data-polaridad="${polaridad}">`;
+                html += `<td class="sticky-col" rowspan="${rowspan}" data-col-index="0" style="text-align:center; vertical-align:middle;">
+                            <button class="btn-kpi-info" data-kpid="${kpi.id}" data-kpijson='${escapeAttr(JSON.stringify(kpi))}'>?</button>
+                          </td>`;
+                html += `<td class="sticky-col" rowspan="${rowspan}" data-col-index="1">${escapeHtml(kpi.duenio)}</td>`;
+                html += `<td class="sticky-col" rowspan="${rowspan}" data-col-index="2">${escapeHtml(kpi.codigo)}</td>`;
+                html += `<td class="sticky-col" rowspan="${rowspan}" data-col-index="3" style="text-align:left;">${escapeHtml(kpi.descripcion)}</td>`;
+                html += `<td class="sticky-col" rowspan="${rowspan}" data-col-index="4">${escapeHtml(kpi.unidad)}</td>`;
+                html += `<td class="sticky-col" rowspan="${rowspan}" data-col-index="5">${kpi.calculo === 'suma' ? 'Suma' : kpi.calculo === 'promedio' ? 'Promedio' : 'Máximo'}</td>`;
+                html += `<td class="sticky-col" rowspan="${rowspan}" data-col-index="6">${escapeHtml(polaridad)}</td>`;
+                html += `<td class="mtd-val sticky-col" data-col-index="7"></td>`;
+                html += `<td class="subtitulo sticky-col" data-col-index="8">Obj</td>`;
+                for (let j = 0; j < periodos.length; j++) {
+                    const fechaKey = periodos[j].fecha_inicio.split('T')[0];
+                    const val = objMap[fechaKey];
+                    const valFmt = (val !== '' && val !== null && val !== undefined) ? formatearValor(val, kpi.unidad) : '';
+                    html += `<td class="valor-obj mes-${periodos[j].clase_mes} editable" contenteditable="true" data-periodo="${fechaKey}" data-tipo="obj">${valFmt}</td>`;
+                }
+                html += '</tr>';
+                
+                if (esCritico) {
+                    html += `<tr class="fila-gatillo ${claseCritica}" data-kpi-id="${kpi.id}">`;
+                    html += `<td class="mtd-val sticky-col" data-col-index="7"></td>`;
+                    html += `<td class="subtitulo sticky-col" data-col-index="8">Gatillo</td>`;
+                    for (let j = 0; j < periodos.length; j++) {
+                        const fechaKey = periodos[j].fecha_inicio.split('T')[0];
+                        const val = gatilloMap[fechaKey];
+                        const valFmt = (val !== '' && val !== null && val !== undefined) ? formatearValor(val, kpi.unidad) : '';
+                        html += `<td class="valor-gatillo mes-${periodos[j].clase_mes} editable" contenteditable="true" data-periodo="${fechaKey}" data-tipo="gatillo">${valFmt}</td>`;
                     }
+                    html += '</tr>';
                 }
                 
-                // Solo permitir edición si estamos en vista diaria
-                if (tipoVistaActual === 'diaria') {
-                    html += `<td class="editable ${colorClass}" contenteditable="true" data-kpi="${elem.id}" data-fecha="${fKey}" data-tipo="real">${val}</td>`;
-                } else {
-                    html += `<td class="${colorClass}" style="background:#f9f9f9; cursor:not-allowed;" title="Cambie a vista Diaria para editar">${val}</td>`;
+                html += `<tr class="fila-real ${claseCritica}" data-kpi-id="${kpi.id}">`;
+                html += `<td class="mtd-val sticky-col" data-col-index="7"></td>`;
+                html += `<td class="subtitulo sticky-col" data-col-index="8">Real</td>`;
+                for (let j = 0; j < periodos.length; j++) {
+                    const fechaKey = periodos[j].fecha_inicio.split('T')[0];
+                    const val = realMap[fechaKey];
+                    const valFmt = (val !== '' && val !== null && val !== undefined) ? formatearValor(val, kpi.unidad) : '';
+                    html += `<td class="valor-real mes-${periodos[j].clase_mes} editable" contenteditable="true" data-periodo="${fechaKey}" data-tipo="real">${valFmt}</td>`;
                 }
-            });
-            html += `</tr>`;
-
-            // Fila Gatillo
-            html += `<tr class="${filaClass}">`;
-            html += `<td class="sticky-col" style="text-align:left; padding-left:25px; font-size:11px; color:#666;">↳ Gatillo</td>`;
-            currentData.periodos.forEach(p => {
-                let fKey = p.fecha_inicio.split('T')[0];
-                let val = valoresGat[fKey] || '';
-                html += `<td class="valor-gatillo" style="color:#666;">${val}</td>`;
-            });
-            html += `</tr>`;
-        });
-
+                html += '</tr>';
+            }
+        }
         html += '</tbody></table></div>';
         container.innerHTML = html;
-
-        // Configurar eventos de edición
-        document.querySelectorAll('.editable').forEach(cell => {
-            cell.addEventListener('blur', async (e) => {
-                const kpiId = e.target.dataset.kpi;
-                const fecha = e.target.dataset.fecha;
-                const tipo = e.target.dataset.tipo;
-                let valor = e.target.innerText.trim();
-
-                if (valor === '') valor = null;
-                
-                e.target.style.background = '#ffe082'; // Feedback de guardando
-                try {
-                    const resp = await fetch('/api/valor', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({ kpi_id: kpiId, fecha: fecha, tipo: tipo, valor: valor })
-                    });
-                    if (!resp.ok) throw new Error('Error del servidor');
-                    
-                    e.target.style.background = '';
-                    if (tipoVistaActual === 'diaria') {
-                        // Volver a calcular color localmente para no recargar toda la tabla
-                        e.target.className = 'editable'; 
-                    }
-                    mostrarToast('Dato guardado', '#4CAF50');
-                } catch(err) {
-                    e.target.style.background = '#ffcdd2';
-                    mostrarToast('Error al guardar', '#e74c3c');
-                }
-            });
-
-            cell.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    e.target.blur();
-                }
+        adjuntarEventos();
+        vincularScrollTable();
+        document.querySelectorAll('.btn-kpi-info').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const kpiData = JSON.parse(btn.getAttribute('data-kpijson'));
+                mostrarModal(kpiData);
             });
         });
+        setTimeout(() => { ajustarStickyHeader(); ajustarStickyCols(); recalcularMTD(); }, 100);
     }
+
+    function escapeAttr(str) {
+        if (!str) return '';
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function adjuntarEventos() {
+        document.querySelectorAll('.valor-obj, .valor-real, .valor-gatillo').forEach(el => {
+            el.addEventListener('blur', guardarCambio);
+            el.addEventListener('keydown', manejarEnter);
+        });
+    }
+
+    function manejarEnter(e) {
+        if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+    }
+
+    // ── AQUI ESTA LA CORRECCIÓN CRÍTICA ──────────────────────────────────────
+    async function guardarCambio(e) {
+        const celda = e.target;
+        const claseFila = celda.closest('tr').classList;
+        let filaObj;
+        if (claseFila.contains('fila-obj')) {
+            filaObj = celda.closest('tr');
+        } else if (claseFila.contains('fila-gatillo')) {
+            filaObj = celda.closest('tr').previousElementSibling;
+        } else if (claseFila.contains('fila-real')) {
+            filaObj = celda.closest('tr').previousElementSibling;
+            if (filaObj && filaObj.classList.contains('fila-gatillo')) { filaObj = filaObj.previousElementSibling; }
+        }
+        if (!filaObj || !filaObj.classList.contains('fila-obj')) return;
+
+        const kpiId   = filaObj.getAttribute('data-kpi-id');
+        const unidad  = filaObj.getAttribute('data-unidad');
+        const tipo    = celda.getAttribute('data-tipo');
+        const periodo = celda.getAttribute('data-periodo');
+        const valorNum = parsearValor(celda.innerText.trim(), unidad);
+
+        const estadoSpan = document.getElementById('estado');
+        const original = estadoSpan.innerText;
+        estadoSpan.innerText = 'Guardando...';
+        
+        try {
+            const resp = await fetch('/api/valor', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ kpi_id: kpiId, fecha: periodo, tipo: tipo, valor: valorNum })
+            });
+            
+            // SI EL SERVIDOR FALLA, LANZAMOS ALERTA
+            if (!resp.ok) {
+                const errorData = await resp.json().catch(() => ({}));
+                throw new Error(errorData.error || `Error HTTP ${resp.status}`);
+            }
+
+            if (tipo === 'obj') {
+                if (!currentData.valoresObj[kpiId]) currentData.valoresObj[kpiId] = {};
+                currentData.valoresObj[kpiId][periodo] = (valorNum === null) ? '' : valorNum;
+            } else if (tipo === 'real') {
+                if (!currentData.valoresReal[kpiId]) currentData.valoresReal[kpiId] = {};
+                currentData.valoresReal[kpiId][periodo] = (valorNum === null) ? '' : valorNum;
+            } else if (tipo === 'gatillo') {
+                if (!currentData.valoresGatillo[kpiId]) currentData.valoresGatillo[kpiId] = {};
+                currentData.valoresGatillo[kpiId][periodo] = (valorNum === null) ? '' : valorNum;
+            }
+            celda.innerText = (valorNum !== null) ? formatearValor(valorNum, unidad) : '';
+            recalcularMTD();
+            estadoSpan.innerText = 'Guardado';
+            setTimeout(() => { estadoSpan.innerText = original; }, 2000);
+        } catch(err) {
+            console.error('Error al guardar:', err);
+            estadoSpan.innerText = 'Error al guardar';
+            alert('⚠️ Error al intentar guardar en la base de datos:\n' + err.message);
+            setTimeout(() => { estadoSpan.innerText = original; }, 3000);
+        }
+    }
+
+    function recalcularMTD() {
+        const filasObj = document.querySelectorAll('.fila-obj');
+        filasObj.forEach(filaObj => {
+            let filaReal = filaObj.nextElementSibling;
+            if (filaReal && filaReal.classList.contains('fila-gatillo')) { filaReal = filaReal.nextElementSibling; }
+            if (!filaReal || !filaReal.classList.contains('fila-real')) return;
+            
+            const metodo = filaObj.getAttribute('data-calculo');
+            const polaridad = filaObj.getAttribute('data-polaridad') || '▼';
+            const unidad = filaObj.getAttribute('data-unidad');
+            
+            const celdasObj = Array.from(filaObj.querySelectorAll('.valor-obj'));
+            const celdasReal = Array.from(filaReal.querySelectorAll('.valor-real'));
+            const numPeriodos = celdasObj.length;
+            
+            let valoresObjVisibles = [];
+            let valoresRealVisibles = [];
+            
+            for (let i = 0; i < numPeriodos; i++) {
+                const tdObj = celdasObj[i];
+                const tdReal = celdasReal[i];
+                const visible = tdObj.style.display !== 'none' && tdReal.style.display !== 'none';
+                const valObj = parsearValor(tdObj.innerText, unidad);
+                const valReal = parsearValor(tdReal.innerText, unidad);
+                
+                if (visible) {
+                    if (valObj !== null) valoresObjVisibles.push(valObj);
+                    if (valReal !== null) valoresRealVisibles.push(valReal);
+                }
+                
+                tdReal.classList.remove('verde', 'rojo');
+                if (valObj !== null && valReal !== null) {
+                    let ok = false;
+                    if (polaridad === '▼')      ok = valReal <= valObj;
+                    else if (polaridad === '▲') ok = valReal >= valObj;
+                    else                         ok = Math.abs(valReal - valObj) < 0.000001;
+                    tdReal.classList.add(ok ? 'verde' : 'rojo');
+                }
+            }
+            
+            let mtdObj = null;
+            if (valoresObjVisibles.length > 0) {
+                if (metodo === 'suma') mtdObj = valoresObjVisibles.reduce((a,b) => a+b, 0);
+                else if (metodo === 'promedio') mtdObj = valoresObjVisibles.reduce((a,b) => a+b, 0) / valoresObjVisibles.length;
+                else if (metodo === 'maximo') mtdObj = Math.max(...valoresObjVisibles);
+            }
+            
+            let mtdReal = null;
+            if (valoresRealVisibles.length > 0) {
+                if (metodo === 'suma') mtdReal = valoresRealVisibles.reduce((a,b) => a+b, 0);
+                else if (metodo === 'promedio') mtdReal = valoresRealVisibles.reduce((a,b) => a+b, 0) / valoresRealVisibles.length;
+                else if (metodo === 'maximo') mtdReal = Math.max(...valoresRealVisibles);
+            }
+            
+            const mtdCeldaObj = filaObj.querySelector('.mtd-val');
+            const mtdCeldaReal = filaReal.querySelector('.mtd-val');
+            mtdCeldaObj.innerText = (mtdObj !== null) ? formatearValor(mtdObj, unidad) : '';
+            mtdCeldaReal.innerText = (mtdReal !== null) ? formatearValor(mtdReal, unidad) : '';
+            
+            mtdCeldaReal.classList.remove('mtd-verde', 'mtd-rojo');
+            if (mtdObj !== null && mtdReal !== null) {
+                let okMtd = false;
+                if (polaridad === '▼')      okMtd = mtdReal <= mtdObj;
+                else if (polaridad === '▲') okMtd = mtdReal >= mtdObj;
+                else                         okMtd = Math.abs(mtdReal - mtdObj) < 0.000001;
+                mtdCeldaReal.classList.add(okMtd ? 'mtd-verde' : 'mtd-rojo');
+            }
+            
+            const filaGatillo = filaObj.nextElementSibling;
+            if (filaGatillo && filaGatillo.classList.contains('fila-gatillo')) {
+                const celdasGatillo = Array.from(filaGatillo.querySelectorAll('.valor-gatillo'));
+                let valoresGatilloVisibles = [];
+                for (let i = 0; i < celdasGatillo.length; i++) {
+                    const tdGat = celdasGatillo[i];
+                    if (tdGat.style.display !== 'none') {
+                        const valGat = parsearValor(tdGat.innerText, unidad);
+                        if (valGat !== null) valoresGatilloVisibles.push(valGat);
+                    }
+                }
+                let mtdGatillo = null;
+                if (valoresGatilloVisibles.length > 0) {
+                    if (metodo === 'suma') mtdGatillo = valoresGatilloVisibles.reduce((a,b) => a+b, 0);
+                    else if (metodo === 'promedio') mtdGatillo = valoresGatilloVisibles.reduce((a,b) => a+b, 0) / valoresGatilloVisibles.length;
+                    else if (metodo === 'maximo') mtdGatillo = Math.max(...valoresGatilloVisibles);
+                }
+                const mtdCeldaGatillo = filaGatillo.querySelector('.mtd-val');
+                mtdCeldaGatillo.innerText = (mtdGatillo !== null) ? formatearValor(mtdGatillo, unidad) : '';
+            }
+        });
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    window.addEventListener('resize', () => { ajustarStickyHeader(); ajustarStickyCols(); });
+    cargarBtn.addEventListener('click', cargarTablero);
+
+    let comentarioData = { kpi_id: null, fecha: null, tipo: null };
+
+    document.addEventListener('contextmenu', function(e) {
+        const celda = e.target.closest('.editable');
+        if (!celda) return;
+        e.preventDefault();
+        const filaObj = celda.closest('tr');
+        if (!filaObj || !filaObj.classList.contains('fila-obj')) return;
+
+        const kpiId = filaObj.getAttribute('data-kpi-id');
+        const tipo = celda.getAttribute('data-tipo');
+        const fecha = celda.getAttribute('data-periodo');
+        const kpiCodigo = filaObj.querySelector('td[data-col-index="2"]')?.textContent || '';
+
+        comentarioData = { kpi_id: kpiId, fecha, tipo };
+        document.getElementById('comentarioKpiInfo').textContent = kpiCodigo;
+        document.getElementById('comentarioFechaInfo').textContent = fecha;
+        document.getElementById('comentarioTipoInfo').textContent = tipo === 'obj' ? 'Objetivo' : tipo === 'real' ? 'Real' : 'Gatillo';
+
+        fetch(`/api/comentario/${kpiId}/${fecha}/${tipo}`)
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById('comentarioTexto').value = data.comentario || '';
+                document.getElementById('comentarioPlan').value = data.plan_accion || '';
+            })
+            .catch(() => {
+                document.getElementById('comentarioTexto').value = '';
+                document.getElementById('comentarioPlan').value = '';
+            });
+        document.getElementById('modalComentario').style.display = 'block';
+    });
+
+    document.getElementById('guardarComentarioBtn').addEventListener('click', async () => {
+        const texto = document.getElementById('comentarioTexto').value;
+        const plan = document.getElementById('comentarioPlan').value;
+        try {
+            await fetch('/api/comentario', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ kpi_id: comentarioData.kpi_id, fecha: comentarioData.fecha, tipo: comentarioData.tipo, comentario: texto, plan_accion: plan })
+            });
+            cerrarModalComentario();
+        } catch(e) { alert('Error al guardar comentario'); }
+    });
+
+    function cerrarModalComentario() { document.getElementById('modalComentario').style.display = 'none'; }
+    document.getElementById('closeComentarioBtn').onclick = cerrarModalComentario;
+    window.addEventListener('click', (e) => { if (e.target === document.getElementById('modalComentario')) cerrarModalComentario(); });
+
+    cargarTablero();
 </script>
 </body>
 </html>
