@@ -78,7 +78,9 @@ def agregar_valores_periodo(kpi, periodo, valores_diarios_obj, valores_diarios_r
     vals_gatillo = []
     
     for dia in dias_del_periodo:
-        dia_key = dia
+        # CORRECCIÓN: Limpiamos la hora si el string viene como "2024-01-01T00:00:00" para que coincida con la BD
+        dia_key = dia.split('T')[0] if isinstance(dia, str) and 'T' in dia else dia
+        
         v_obj = valores_diarios_obj.get(dia_key)
         v_real = valores_diarios_real.get(dia_key)
         v_gat = valores_diarios_gatillo.get(dia_key)
