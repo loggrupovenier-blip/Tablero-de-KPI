@@ -62,6 +62,7 @@
                     <th>Prioridad</th>
                     <th>Fecha Creación</th>
                     <th>Fecha Modif.</th>
+                    <th>KPI asociado</th>
                     <th>Acciones</th>
                 </tr>
             </thead>
@@ -76,6 +77,10 @@
         <span class="close">&times;</span>
         <h2 id="modalTitulo">Nueva Acción</h2>
         <input type="hidden" id="accionId">
+        <input type="hidden" id="vinculoKpiId">
+        <input type="hidden" id="vinculoKpiFecha">
+        <input type="hidden" id="vinculoKpiTipo">
+        <div id="vinculoInfo" style="display:none; background:#eaf4fc; border-left:4px solid #3498db; padding:6px 10px; margin-bottom:10px; font-size:13px; border-radius:4px;"></div>
         <form id="accionForm">
             <div class="form-row">
                 <div class="form-group">
@@ -156,6 +161,25 @@
 <script>
     let opcionesMenu = {};
     let editandoId = null;
+    let accionesCache = [];
+
+    function etiquetaTipo(t) {
+        return t === 'obj' ? 'Objetivo' : t === 'real' ? 'Real' : t === 'gatillo' ? 'Gatillo' : (t || '');
+    }
+
+    function setVinculo(kpiId, fecha, tipo, codigo) {
+        document.getElementById('vinculoKpiId').value = kpiId || '';
+        document.getElementById('vinculoKpiFecha').value = fecha || '';
+        document.getElementById('vinculoKpiTipo').value = tipo || '';
+        const info = document.getElementById('vinculoInfo');
+        if (kpiId) {
+            info.style.display = 'block';
+            info.textContent = `🔗 Asociado al KPI ${codigo || kpiId} · ${etiquetaTipo(tipo)} · ${fecha}`;
+        } else {
+            info.style.display = 'none';
+            info.textContent = '';
+        }
+    }
 
     function cerrarModal() {
         document.getElementById('modalForm').style.display = 'none';
@@ -178,6 +202,7 @@
             document.getElementById('estado').value = accion.estado || '';
             document.getElementById('prioridad').value = accion.prioridad || '';
             editandoId = accion.id;
+            setVinculo(accion.kpi_id, accion.kpi_fecha, accion.kpi_tipo, accion.kpi_codigo);
         } else {
             document.getElementById('modalTitulo').textContent = 'Nueva Acción';
             document.getElementById('accionId').value = '';
@@ -185,6 +210,7 @@
             editandoId = null;
             const hoy = new Date().toISOString().split('T')[0];
             document.getElementById('fecha').value = hoy;
+            setVinculo('', '', '', '');
         }
         cargarOpcionesEnSelects();
     }
@@ -240,6 +266,7 @@
         try {
             const resp = await fetch('/api/acciones');
             const acciones = await resp.json();
+            accionesCache = acciones;
             const tbody = document.getElementById('cuerpoAcciones');
             tbody.innerHTML = '';
             for (const a of acciones) {
@@ -255,7 +282,9 @@
                 row.insertCell(8).innerHTML = `<span class="tag tag-prioridad">${a.prioridad || ''}</span>`;
                 row.insertCell(9).textContent = a.fecha_creacion ? a.fecha_creacion.replace('T', ' ').slice(0, 19) : '';
                 row.insertCell(10).textContent = a.fecha_modificacion ? a.fecha_modificacion.replace('T', ' ').slice(0, 19) : '';
-                const cellAcc = row.insertCell(11);
+                row.insertCell(11).textContent = a.kpi_id ? `${a.kpi_codigo || a.kpi_id} · ${etiquetaTipo(a.kpi_tipo)} · ${a.kpi_fecha || ''}` : '';
+                row.setAttribute('data-accion-id', a.id);
+                const cellAcc = row.insertCell(12);
                 const btnEditar = document.createElement('button');
                 btnEditar.textContent = '✏️';
                 btnEditar.className = 'btn btn-editar';
@@ -293,7 +322,10 @@
             pilar_dpo: document.getElementById('pilar_dpo').value,
             responsable: document.getElementById('responsable').value,
             estado: document.getElementById('estado').value,
-            prioridad: document.getElementById('prioridad').value
+            prioridad: document.getElementById('prioridad').value,
+            kpi_id: document.getElementById('vinculoKpiId').value,
+            kpi_fecha: document.getElementById('vinculoKpiFecha').value,
+            kpi_tipo: document.getElementById('vinculoKpiTipo').value
         };
         const id = document.getElementById('accionId').value;
         let url = '/api/accion', method = 'POST';
@@ -320,9 +352,29 @@
     document.querySelector('.close').onclick = cerrarModal;
     window.onclick = (e) => { if (e.target === document.getElementById('modalForm')) cerrarModal(); };
 
+    function procesarParametrosURL() {
+        const p = new URLSearchParams(window.location.search);
+        if (p.get('nuevo') === '1' && p.get('kpi_id')) {
+            const kpiId = p.get('kpi_id'), fecha = p.get('fecha') || '', tipo = p.get('tipo') || '', codigo = p.get('kpi') || '';
+            abrirModal(null);
+            setVinculo(kpiId, fecha, tipo, codigo);
+            document.getElementById('descripcion').value = `Plan de acción asociado al KPI ${codigo || kpiId} (${etiquetaTipo(tipo)}) del ${fecha}.`;
+            history.replaceState(null, '', '/accion_log');
+        } else if (p.get('ver')) {
+            const a = accionesCache.find(x => String(x.id) === p.get('ver'));
+            if (a) {
+                const fila = document.querySelector(`tr[data-accion-id="${a.id}"]`);
+                if (fila) { fila.style.background = '#fff8c4'; fila.scrollIntoView({ block: 'center' }); }
+                abrirModal(a);
+            }
+            history.replaceState(null, '', '/accion_log');
+        }
+    }
+
     async function init() {
         await cargarOpcionesMenu();
         await cargarAcciones();
+        procesarParametrosURL();
     }
     init();
 </script>
