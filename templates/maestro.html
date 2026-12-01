@@ -4,38 +4,89 @@
     <meta charset="UTF-8">
     <title>Maestro de KPI</title>
     <style>
-        body { font-family: Arial, sans-serif; margin: 20px; background: #f4f4f4; }
-        .container { max-width: 1400px; margin: auto; background: white; padding: 20px; border-radius: 8px; }
-        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; font-size: 13px; }
-        th { background-color: #2c3e50; color: white; }
-        tr:nth-child(even) { background-color: #f9f9f9; }
-        .separador-row { background-color: #ffa500 !important; color: black; }
-        .btn { padding: 6px 12px; margin: 2px; cursor: pointer; border: none; border-radius: 4px; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 16px; background: #eef1f5; color: #2c3e50; }
+        .container { max-width: 1800px; margin: auto; background: white; padding: 20px 24px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
+        h1 { margin: 0 0 14px 0; font-size: 26px; }
+
+        /* Botones */
+        .btn { padding: 7px 14px; margin: 2px; cursor: pointer; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; transition: filter .15s, transform .05s; }
+        .btn:hover { filter: brightness(1.1); }
+        .btn:active { transform: translateY(1px); }
         .btn-editar { background-color: #3498db; color: white; }
         .btn-eliminar { background-color: #e74c3c; color: white; }
-        .btn-agregar { background-color: #2ecc71; color: white; margin-bottom: 10px; }
-        .btn-volver { background-color: #95a5a6; color: white; margin-bottom: 10px; }
+        .btn-agregar { background-color: #2ecc71; color: white; }
+        .btn-volver { background-color: #95a5a6; color: white; }
         .btn-separador { background-color: #f39c12; color: white; }
         .btn-mover { background-color: #7f8c8d; color: white; }
         .btn-exportar { background-color: #27ae60; color: white; }
         .btn-importar { background-color: #8e44ad; color: white; }
         .btn-descargar-plantilla { background-color: #2980b9; color: white; }
         .btn-accion-log { background-color: #e67e22; color: white; }
-        .toolbar-import { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+        .toolbar-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+        .toolbar-import { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 12px 0; padding: 8px 10px; background: #f7f9fb; border: 1px solid #e3e8ee; border-radius: 8px; }
         .toolbar-import input[type="file"] { display: none; }
         .toolbar-import label { cursor: pointer; }
-        .modal { display: none; position: fixed; z-index: 1; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.4); }
-        .modal-content { background-color: #fefefe; margin: 5% auto; padding: 20px; border: 1px solid #888; width: 80%; max-width: 700px; border-radius: 8px; }
-        .close { color: #aaa; float: right; font-size: 28px; font-weight: bold; cursor: pointer; }
+
+        /* Buscador */
+        .barra-busqueda { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 0 0 10px 0; }
+        .barra-busqueda input[type="search"] { width: 420px; max-width: 100%; margin: 0; padding: 8px 12px; border: 1px solid #c9d2dc; border-radius: 20px; font-size: 14px; }
+        .barra-busqueda input[type="search"]:focus { outline: none; border-color: #3498db; box-shadow: 0 0 0 3px rgba(52,152,219,0.2); }
+        #contadorElementos { font-size: 13px; color: #7f8c8d; }
+        .ayuda-tabla { font-size: 12px; color: #95a5a6; margin-left: auto; }
+
+        /* Tabla: el scroll (vertical y horizontal) vive dentro del contenedor, así la barra horizontal siempre está a la vista */
+        .tabla-scroll { overflow: auto; border: 1px solid #dfe5ec; border-radius: 8px; max-height: 70vh; }
+        #tablaMaestro { width: 100%; min-width: 1500px; border-collapse: separate; border-spacing: 0; margin: 0; }
+        #tablaMaestro th, #tablaMaestro td { border-right: 1px solid #e6eaef; border-bottom: 1px solid #e6eaef; padding: 8px 10px; text-align: left; font-size: 13px; vertical-align: middle; }
+        #tablaMaestro th { background-color: #2c3e50; color: white; position: sticky; top: 0; z-index: 5; white-space: nowrap; }
+        #tablaMaestro tbody tr { background-color: #ffffff; }
+        #tablaMaestro tbody tr:nth-child(even) { background-color: #f8fafc; }
+        #tablaMaestro tbody tr:hover { background-color: #eaf3fc; }
+        #tablaMaestro tbody tr.separador-row { background-color: #ffa500 !important; color: black; font-weight: 600; }
+        #tablaMaestro tbody tr.separador-row td { padding-top: 6px; padding-bottom: 6px; }
+        .separador-row { background-color: #ffa500 !important; color: black; }
+
+        /* Columna Acciones siempre visible a la derecha */
+        #tablaMaestro th.col-acciones, #tablaMaestro td.col-acciones { position: sticky; right: 0; background: inherit; border-right: none; box-shadow: -6px 0 8px -6px rgba(0,0,0,0.3); white-space: nowrap; }
+        #tablaMaestro th.col-acciones { background: #2c3e50; z-index: 7; }
+        #tablaMaestro td.col-acciones { z-index: 3; }
+        .acciones-celda { display: flex; gap: 4px; flex-wrap: nowrap; align-items: center; }
+        .acciones-celda .btn { margin: 0; padding: 5px 9px; }
+
+        /* Textos largos: máximo 3 líneas, click para expandir */
+        .celda-texto { width: 260px; max-width: 260px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; cursor: pointer; line-height: 1.35; }
+        .celda-texto.corta { width: 200px; max-width: 200px; }
+        .celda-texto.expandido { display: block; -webkit-line-clamp: unset; }
+
+        .chip { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+        .chip-kpi { background: #e3f0fb; color: #1f6fb2; }
+        .chip-sep { background: rgba(255,255,255,0.65); color: #7a4a00; }
+        .chip-si { background: #fde2e0; color: #c0392b; }
+        .chip-no { background: #eef1f5; color: #7f8c8d; }
+        @keyframes resaltar { from { background-color: #fff3a8; } to { background-color: transparent; } }
+        #tablaMaestro tbody tr.resaltado td { animation: resaltar 2.5s ease-out; }
+
+        /* Modal */
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.45); }
+        .modal-content { background-color: #fefefe; margin: 3vh auto; padding: 0; border: none; width: 94%; max-width: 860px; max-height: 94vh; overflow-y: auto; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.3); position: relative; }
+        .modal-head { padding: 16px 24px 6px 24px; }
+        .modal-head h2 { margin: 0 0 8px 0; }
+        .modal-body { padding: 0 24px 6px 24px; }
+        .close { color: #aaa; position: absolute; right: 18px; top: 8px; font-size: 30px; font-weight: bold; cursor: pointer; line-height: 1; }
         .close:hover { color: black; }
-        input, select, textarea { width: 100%; padding: 6px; margin: 4px 0 12px; border: 1px solid #ccc; border-radius: 4px; }
+        .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 18px; }
+        .form-grid .full { grid-column: 1 / -1; }
+        .modal-foot { position: sticky; bottom: 0; background: #fff; border-top: 1px solid #e6eaef; padding: 12px 24px; display: flex; gap: 8px; justify-content: flex-end; }
+        .modal-foot .btn { padding: 9px 20px; }
+        input, select, textarea { width: 100%; padding: 6px; margin: 4px 0 12px; border: 1px solid #ccc; border-radius: 4px; font-family: inherit; }
         label { font-weight: bold; }
-        .advertencia { background-color: #fcf8e3; border-left: 5px solid #f0ad4e; padding: 10px; margin-bottom: 15px; }
+        .advertencia { background-color: #fcf8e3; border-left: 5px solid #f0ad4e; padding: 10px; margin-bottom: 10px; border-radius: 4px; }
+        .periodicidad-checkbox-group { margin: 4px 0 12px; }
         .periodicidad-checkbox-group label { font-weight: normal; margin-right: 15px; display: inline-block; }
-        .periodicidad-checkbox-group input { width: auto; margin-right: 5px; }
+        .periodicidad-checkbox-group input { width: auto; margin: 0 5px 0 0; }
         .required { color: red; }
-        .periodos-section { margin-top: 15px; border-top: 1px solid #ddd; padding-top: 10px; }
+        .periodos-section { margin-top: 5px; border-top: 1px solid #ddd; padding-top: 10px; margin-bottom: 10px; }
         .periodos-section h4 { margin: 0 0 8px 0; color: #2c3e50; }
         .periodo-item { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; background: #f0f4f8; padding: 6px 10px; border-radius: 4px; }
         .periodo-item span { flex: 1; font-size: 13px; }
@@ -44,11 +95,11 @@
         .add-periodo-row input { width: auto; flex: 1; min-width: 120px; margin: 0; }
         .btn-add-periodo { background: #27ae60; color: white; border: none; border-radius: 4px; padding: 5px 12px; cursor: pointer; font-size: 13px; white-space: nowrap; }
         #sinPeriodosMsg { color: #888; font-size: 12px; font-style: italic; }
-        .mensaje-import { padding: 10px; margin: 10px 0; border-radius: 4px; display: none; }
+        .mensaje-import { padding: 10px; margin: 0 0 10px 0; border-radius: 4px; display: none; white-space: pre-line; }
         .mensaje-import.exito { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; display: block; }
         .mensaje-import.error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; display: block; }
         .mensaje-import.warning { background: #fff3cd; color: #856404; border: 1px solid #ffeeba; display: block; }
-        .toolbar-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+        @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; } }
     </style>
 </head>
 <body>
@@ -60,7 +111,7 @@
         <button class="btn btn-separador" id="agregarSeparadorBtn">➕ Agregar separador al final</button>
         <button class="btn btn-accion-log" id="accionLogBtnMaestro">📋 Accion Log</button>
     </div>
-    
+
     <div class="toolbar-import">
         <button class="btn btn-exportar" id="exportarMaestroBtn">📤 Exportar Maestro (XLSX)</button>
         <label class="btn btn-importar" id="importarMaestroLabel">📥 Importar Maestro (XLSX)
@@ -73,16 +124,22 @@
         </label>
         <button class="btn btn-descargar-plantilla" id="plantillaValoresBtn">📄 Plantilla Valores (XLSX)</button>
     </div>
-    
+
     <div id="mensajeImport" class="mensaje-import"></div>
-    
-    <div style="overflow-x: auto;">
+
+    <div class="barra-busqueda">
+        <input type="search" id="buscarInput" placeholder="🔍 Buscar por código, descripción, dueño, fuente...">
+        <span id="contadorElementos"></span>
+        <span class="ayuda-tabla">💡 Doble click en una fila para editarla · click en un texto largo para expandirlo</span>
+    </div>
+
+    <div class="tabla-scroll" id="tablaScroll">
         <table id="tablaMaestro">
             <thead>
                 <tr><th>Orden</th><th>Tipo</th><th>Código</th><th>Descripción</th><th>Dueño</th>
                 <th>Unidad</th><th>Cálculo</th><th>Polaridad</th><th>Definición</th>
                 <th>Objetivo</th><th>Forma cálculo</th><th>Excluye</th><th>Periodicidad</th>
-                <th>Fuente</th><th>¿Crítico?</th><th>Acciones</th></tr>
+                <th>Fuente</th><th>¿Crítico?</th><th class="col-acciones">Acciones</th></tr>
             </thead>
             <tbody id="cuerpoMaestro"></tbody>
         </table>
@@ -92,72 +149,86 @@
 <div id="modalForm" class="modal">
     <div class="modal-content">
         <span class="close">&times;</span>
-        <div id="advertencia" class="advertencia" style="display:none;">⚠️ Advertencia: Está modificando un elemento existente. Esto afectará al tablero.</div>
-        <h2 id="modalTitulo">Agregar KPI</h2>
         <form id="elementoForm">
-            <input type="hidden" id="elementoId" value="">
-            <input type="hidden" id="tipoElemento" value="kpi">
-            
-            <label>Código <span class="required">*</span>:</label><input type="text" id="codigo" required>
-            <label>Descripción <span class="required">*</span>:</label><input type="text" id="descripcion" required>
-            <label>Dueño <span class="required">*</span>:</label><input type="text" id="duenio" required>
-            <label>Unidad <span class="required">*</span>:</label>
-            <select id="unidad" required>
-                <option value="#"># (entero)</option>
-                <option value="0.00">0.00 (2 decimales)</option>
-                <option value="%">% (porcentaje)</option>
-                <option value="$">$ (moneda)</option>
-                <option value="HH:MM:SS">HH:MM:SS (tiempo)</option>
-            </select>
-            <label>Cálculo <span class="required">*</span>:</label>
-            <select id="calculo" required>
-                <option value="suma">Suma</option>
-                <option value="promedio">Promedio</option>
-                <option value="maximo">Máximo</option>
-            </select>
-            <label>Polaridad <span class="required">*</span>:</label>
-            <select id="polaridad" required>
-                <option value="▼">▼ (menor es mejor)</option>
-                <option value="▲">▲ (mayor es mejor)</option>
-                <option value="=">= (igualdad)</option>
-            </select>
-            <label>Definición <span class="required">*</span>:</label><textarea id="definicion" rows="2" required></textarea>
-            <label>Objetivo <span class="required">*</span>:</label><textarea id="objetivo" rows="2" required></textarea>
-            <label>Forma de cálculo <span class="required">*</span>:</label><textarea id="forma_calculo" rows="2" required></textarea>
-            <label>Excluye <span class="required">*</span>:</label><textarea id="excluye" rows="2" required></textarea>
-            
-            <label>Periodicidad <span class="required">*</span> (mínimo una):</label>
-            <div class="periodicidad-checkbox-group" id="periodicidadGrupo">
-                <label><input type="checkbox" value="diaria"> Diaria</label>
-                <label><input type="checkbox" value="semanal"> Semanal</label>
-                <label><input type="checkbox" value="mensual"> Mensual</label>
+            <div class="modal-head">
+                <div id="advertencia" class="advertencia" style="display:none;">⚠️ Advertencia: Está modificando un elemento existente. Esto afectará al tablero.</div>
+                <h2 id="modalTitulo">Agregar KPI</h2>
             </div>
-            
-            <label>Fuente de información <span class="required">*</span>:</label><input type="text" id="fuente_info" required>
-            
-            <label>¿Es crítico? <span class="required">*</span>:</label>
-            <select id="es_critico" required>
-                <option value="no">No</option>
-                <option value="si">Sí</option>
-            </select>
-            
-            <div class="periodos-section" id="periodosSection" style="display:none;">
-                <h4>📅 Períodos activos</h4>
-                <p style="font-size:12px; color:#555; margin:0 0 8px 0;">
-                    Si no hay períodos definidos, el KPI se considera siempre activo. Agregá intervalos para restringir cuándo aparece en el tablero.
-                </p>
-                <div id="listaPeriodos"></div>
-                <div class="add-periodo-row">
-                    <label style="font-weight:normal; font-size:12px; margin:0;">Desde:</label>
-                    <input type="date" id="nuevoPeriodoInicio">
-                    <label style="font-weight:normal; font-size:12px; margin:0;">Hasta:</label>
-                    <input type="date" id="nuevoPeriodoFin">
-                    <button type="button" class="btn-add-periodo" id="btnAgregarPeriodo">+ Agregar intervalo</button>
+            <div class="modal-body">
+                <input type="hidden" id="elementoId" value="">
+                <input type="hidden" id="tipoElemento" value="kpi">
+
+                <div class="form-grid">
+                    <div><label>Código <span class="required">*</span>:</label><input type="text" id="codigo" required></div>
+                    <div><label>Dueño <span class="required">*</span>:</label><input type="text" id="duenio" required></div>
+                    <div class="full"><label>Descripción <span class="required">*</span>:</label><input type="text" id="descripcion" required></div>
+                    <div>
+                        <label>Unidad <span class="required">*</span>:</label>
+                        <select id="unidad" required>
+                            <option value="#"># (entero)</option>
+                            <option value="0.00">0.00 (2 decimales)</option>
+                            <option value="%">% (porcentaje)</option>
+                            <option value="$">$ (moneda)</option>
+                            <option value="HH:MM:SS">HH:MM:SS (tiempo)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>Cálculo <span class="required">*</span>:</label>
+                        <select id="calculo" required>
+                            <option value="suma">Suma</option>
+                            <option value="promedio">Promedio</option>
+                            <option value="maximo">Máximo</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>Polaridad <span class="required">*</span>:</label>
+                        <select id="polaridad" required>
+                            <option value="▼">▼ (menor es mejor)</option>
+                            <option value="▲">▲ (mayor es mejor)</option>
+                            <option value="=">= (igualdad)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>¿Es crítico? <span class="required">*</span>:</label>
+                        <select id="es_critico" required>
+                            <option value="no">No</option>
+                            <option value="si">Sí</option>
+                        </select>
+                    </div>
+                    <div><label>Definición <span class="required">*</span>:</label><textarea id="definicion" rows="3" required></textarea></div>
+                    <div><label>Objetivo <span class="required">*</span>:</label><textarea id="objetivo" rows="3" required></textarea></div>
+                    <div><label>Forma de cálculo <span class="required">*</span>:</label><textarea id="forma_calculo" rows="3" required></textarea></div>
+                    <div><label>Excluye <span class="required">*</span>:</label><textarea id="excluye" rows="3" required></textarea></div>
+                    <div>
+                        <label>Periodicidad <span class="required">*</span> (mínimo una):</label>
+                        <div class="periodicidad-checkbox-group" id="periodicidadGrupo">
+                            <label><input type="checkbox" value="diaria"> Diaria</label>
+                            <label><input type="checkbox" value="semanal"> Semanal</label>
+                            <label><input type="checkbox" value="mensual"> Mensual</label>
+                        </div>
+                    </div>
+                    <div><label>Fuente de información <span class="required">*</span>:</label><input type="text" id="fuente_info" required></div>
+                </div>
+
+                <div class="periodos-section" id="periodosSection" style="display:none;">
+                    <h4>📅 Períodos activos</h4>
+                    <p style="font-size:12px; color:#555; margin:0 0 8px 0;">
+                        Si no hay períodos definidos, el KPI se considera siempre activo. Agregá intervalos para restringir cuándo aparece en el tablero.
+                    </p>
+                    <div id="listaPeriodos"></div>
+                    <div class="add-periodo-row">
+                        <label style="font-weight:normal; font-size:12px; margin:0;">Desde:</label>
+                        <input type="date" id="nuevoPeriodoInicio">
+                        <label style="font-weight:normal; font-size:12px; margin:0;">Hasta:</label>
+                        <input type="date" id="nuevoPeriodoFin">
+                        <button type="button" class="btn-add-periodo" id="btnAgregarPeriodo">+ Agregar intervalo</button>
+                    </div>
                 </div>
             </div>
-
-            <button type="submit" class="btn" style="background:#2ecc71; color:white;">Guardar</button>
-            <button type="button" class="btn" id="cancelarBtn">Cancelar</button>
+            <div class="modal-foot">
+                <button type="button" class="btn" id="cancelarBtn">Cancelar</button>
+                <button type="submit" class="btn" style="background:#2ecc71; color:white;">Guardar</button>
+            </div>
         </form>
     </div>
 </div>
@@ -170,29 +241,71 @@
         msg.className = 'mensaje-import ' + tipo;
         msg.textContent = texto;
         msg.style.display = 'block';
-        setTimeout(() => { msg.style.display = 'none'; }, 10000);
+        ajustarAlturaTabla();
+        setTimeout(() => { msg.style.display = 'none'; ajustarAlturaTabla(); }, 10000);
+    }
+
+    let filtroTexto = '';
+    let ultimoEditadoId = null;
+
+    const normalizar = (t) => (t || '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    function coincideBusqueda(elem) {
+        if (!filtroTexto) return true;
+        return [elem.codigo, elem.descripcion, elem.duenio, elem.fuente_info, elem.definicion, elem.objetivo]
+            .some(c => normalizar(c).includes(filtroTexto));
+    }
+
+    function celdaTexto(cell, texto, corta) {
+        const div = document.createElement('div');
+        div.className = 'celda-texto' + (corta ? ' corta' : '');
+        div.textContent = texto || '';
+        div.title = 'Click para expandir / contraer';
+        div.onclick = (e) => { e.stopPropagation(); div.classList.toggle('expandido'); };
+        cell.appendChild(div);
+    }
+
+    function ajustarAlturaTabla() {
+        const el = document.getElementById('tablaScroll');
+        if (!el) return;
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        el.style.maxHeight = Math.max(280, window.innerHeight - top - 24) + 'px';
     }
 
     async function cargarMaestro() {
         const resp = await fetch('/api/elementos');
         elementos = await resp.json();
+        renderizarMaestro();
+    }
+
+    function renderizarMaestro() {
         const tbody = document.getElementById('cuerpoMaestro');
         tbody.innerHTML = '';
+        const hayFiltro = !!filtroTexto;
+        let visibles = 0;
         for (let elem of elementos) {
+            if (!coincideBusqueda(elem)) continue;
+            visibles++;
             const row = tbody.insertRow();
+            row.setAttribute('data-id', elem.id);
             if (elem.tipo === 'separador') row.classList.add('separador-row');
+            row.ondblclick = (e) => { if (!e.target.closest('button')) abrirModalEditar(elem.id, elem.tipo); };
             row.insertCell(0).innerText = elem.orden;
-            row.insertCell(1).innerText = elem.tipo === 'separador' ? '📌 Separador' : '📊 KPI';
+            const celdaTipo = row.insertCell(1);
+            const chipTipo = document.createElement('span');
+            chipTipo.className = 'chip ' + (elem.tipo === 'separador' ? 'chip-sep' : 'chip-kpi');
+            chipTipo.textContent = elem.tipo === 'separador' ? '📌 Separador' : '📊 KPI';
+            celdaTipo.appendChild(chipTipo);
             row.insertCell(2).innerText = elem.codigo || '';
-            row.insertCell(3).innerText = elem.descripcion;
+            celdaTexto(row.insertCell(3), elem.descripcion, true);
             row.insertCell(4).innerText = elem.duenio || '';
             row.insertCell(5).innerText = elem.unidad;
             row.insertCell(6).innerText = elem.calculo;
             row.insertCell(7).innerText = elem.polaridad;
-            row.insertCell(8).innerText = elem.definicion;
-            row.insertCell(9).innerText = elem.objetivo;
-            row.insertCell(10).innerText = elem.forma_calculo;
-            row.insertCell(11).innerText = elem.excluye;
+            celdaTexto(row.insertCell(8), elem.definicion);
+            celdaTexto(row.insertCell(9), elem.objetivo);
+            celdaTexto(row.insertCell(10), elem.forma_calculo);
+            celdaTexto(row.insertCell(11), elem.excluye);
             let periodicidadMostrar = '';
             if (elem.periodicidad) {
                 const opts = elem.periodicidad.split(',');
@@ -200,16 +313,40 @@
                 periodicidadMostrar = opts.map(o => nombres[o] || o).join(', ');
             }
             row.insertCell(12).innerText = periodicidadMostrar;
-            row.insertCell(13).innerText = elem.fuente_info;
-            row.insertCell(14).innerText = elem.es_critico === 'si' ? 'Sí' : 'No';
+            celdaTexto(row.insertCell(13), elem.fuente_info, true);
+            const celdaCritico = row.insertCell(14);
+            if (elem.tipo !== 'separador') {
+                const chipCritico = document.createElement('span');
+                chipCritico.className = 'chip ' + (elem.es_critico === 'si' ? 'chip-si' : 'chip-no');
+                chipCritico.textContent = elem.es_critico === 'si' ? 'Sí' : 'No';
+                celdaCritico.appendChild(chipCritico);
+            }
             const acciones = row.insertCell(15);
-            const btnEditar   = document.createElement('button'); btnEditar.innerText = 'Editar';   btnEditar.className = 'btn btn-editar';    btnEditar.onclick   = () => abrirModalEditar(elem.id, elem.tipo);
-            const btnEliminar = document.createElement('button'); btnEliminar.innerText = 'Eliminar'; btnEliminar.className = 'btn btn-eliminar'; btnEliminar.onclick = () => eliminarElemento(elem.id);
-            const btnSubir    = document.createElement('button'); btnSubir.innerText = '↑';          btnSubir.className = 'btn btn-mover';      btnSubir.onclick    = () => moverElemento(elem.id, -1);
-            const btnBajar    = document.createElement('button'); btnBajar.innerText = '↓';          btnBajar.className = 'btn btn-mover';      btnBajar.onclick    = () => moverElemento(elem.id, 1);
-            const btnSep      = document.createElement('button'); btnSep.innerText = '📌 Insertar separador después'; btnSep.className = 'btn btn-separador'; btnSep.onclick = () => insertarSeparadorDespues(elem.id);
-            acciones.appendChild(btnEditar); acciones.appendChild(btnEliminar); acciones.appendChild(btnSubir); acciones.appendChild(btnBajar); acciones.appendChild(btnSep);
+            acciones.className = 'col-acciones';
+            const caja = document.createElement('div');
+            caja.className = 'acciones-celda';
+            const btnEditar   = document.createElement('button'); btnEditar.innerText = '✏️ Editar'; btnEditar.className = 'btn btn-editar';    btnEditar.onclick   = () => abrirModalEditar(elem.id, elem.tipo);
+            const btnSubir    = document.createElement('button'); btnSubir.innerText = '↑';          btnSubir.className = 'btn btn-mover';      btnSubir.title = 'Subir';  btnSubir.onclick    = () => moverElemento(elem.id, -1);
+            const btnBajar    = document.createElement('button'); btnBajar.innerText = '↓';          btnBajar.className = 'btn btn-mover';      btnBajar.title = 'Bajar';  btnBajar.onclick    = () => moverElemento(elem.id, 1);
+            const btnSep      = document.createElement('button'); btnSep.innerText = '📌';           btnSep.className = 'btn btn-separador';    btnSep.title = 'Insertar separador después'; btnSep.onclick = () => insertarSeparadorDespues(elem.id);
+            const btnEliminar = document.createElement('button'); btnEliminar.innerText = '🗑️';      btnEliminar.className = 'btn btn-eliminar'; btnEliminar.title = 'Eliminar'; btnEliminar.onclick = () => eliminarElemento(elem.id);
+            if (hayFiltro) {
+                btnSubir.disabled = btnBajar.disabled = true;
+                btnSubir.style.opacity = btnBajar.style.opacity = '0.4';
+                btnSubir.title = btnBajar.title = 'Borrá la búsqueda para reordenar';
+            }
+            [btnEditar, btnSubir, btnBajar, btnSep, btnEliminar].forEach(b => caja.appendChild(b));
+            acciones.appendChild(caja);
         }
+        document.getElementById('contadorElementos').textContent =
+            hayFiltro ? `${visibles} de ${elementos.length} elementos` : `${elementos.length} elementos`;
+
+        if (ultimoEditadoId !== null) {
+            const fila = tbody.querySelector(`tr[data-id="${ultimoEditadoId}"]`);
+            if (fila) { fila.classList.add('resaltado'); fila.scrollIntoView({ block: 'nearest' }); }
+            ultimoEditadoId = null;
+        }
+        ajustarAlturaTabla();
     }
 
     async function moverElemento(id, delta) {
@@ -221,6 +358,7 @@
         const ordenTarget = elementos[targetIndex].orden;
         const ordenes = [{id: elementos[index].id, orden: ordenTarget}, {id: elementos[targetIndex].id, orden: ordenActual}];
         await fetch('/api/reordenar', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ordenes}) });
+        ultimoEditadoId = id;
         await cargarMaestro();
     }
 
@@ -330,6 +468,7 @@
         const resp = await fetch(url, { method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data) });
         if (!resp.ok) { const err = await resp.json(); alert(err.error || 'Error al guardar'); return; }
         cerrarModal();
+        ultimoEditadoId = id || null;
         await cargarMaestro();
     }
 
@@ -500,6 +639,14 @@
         document.getElementById('nuevoPeriodoFin').value = '';
         await cargarPeriodos(kpiIdActual);
     });
+
+    // ── Buscador, ajuste de altura y atajos ─────────────────────────────────
+    document.getElementById('buscarInput').addEventListener('input', function() {
+        filtroTexto = normalizar(this.value.trim());
+        renderizarMaestro();
+    });
+    window.addEventListener('resize', ajustarAlturaTabla);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarModal(); });
 
     cargarMaestro();
 </script>
