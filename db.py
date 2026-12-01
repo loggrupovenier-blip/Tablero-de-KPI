@@ -1,5 +1,7 @@
 import os
 import sqlite3
+import threading
+from contextlib import contextmanager
 from datetime import datetime
 
 # ── Detectar si usar PostgreSQL o SQLite ─────────────────────────────────────
@@ -8,18 +10,89 @@ DATABASE_URL = os.environ.get('DATABASE_URL', '')
 if DATABASE_URL:
     import psycopg2
     import psycopg2.extras
+    import psycopg2.pool
     USE_PG = True
 else:
     USE_PG = False
     DB_NAME = 'kpi.db'
 
+_COLS_ELEM = ("id, codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo, "
+              "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico")
+_COLS_INSERT_ELEM = ("codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo, "
+                     "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico")
+_TIPO_IDX = {'obj': 0, 'real': 1, 'gatillo': 2}
 
-def get_conn():
+
+# ── Conexiones ───────────────────────────────────────────────────────────────
+# En PostgreSQL se reutilizan conexiones (pool). Abrir una conexión nueva en
+# cada consulta (con SSL) era la principal causa de lentitud en Render.
+
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def _get_pool():
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = psycopg2.pool.ThreadedConnectionPool(
+                    1, int(os.environ.get('DB_POOL_MAX', '10')), DATABASE_URL,
+                    keepalives=1, keepalives_idle=30,
+                    keepalives_interval=10, keepalives_count=5)
+    return _pool
+
+
+def _checkout_pg():
+    """Obtiene una conexión del pool verificando que siga viva."""
+    pool = _get_pool()
+    ultimo_error = None
+    for _ in range(3):
+        conn = pool.getconn()
+        try:
+            if conn.closed:
+                raise psycopg2.OperationalError('conexión cerrada')
+            conn.autocommit = True
+            cur = conn.cursor()
+            cur.execute('SELECT 1')
+            cur.close()
+            conn.autocommit = False
+            return conn
+        except psycopg2.Error as e:
+            ultimo_error = e
+            try:
+                pool.putconn(conn, close=True)
+            except Exception:
+                pass
+    raise ultimo_error
+
+
+@contextmanager
+def conexion():
+    """Entrega una conexión; hace commit al salir y rollback si hay error."""
     if USE_PG:
-        conn = psycopg2.connect(DATABASE_URL)
-        return conn
+        conn = _checkout_pg()
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
+        finally:
+            _get_pool().putconn(conn)
     else:
-        return sqlite3.connect(DB_NAME)
+        conn = sqlite3.connect(DB_NAME, timeout=30)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 
 def ph(n=1):
@@ -41,214 +114,252 @@ def adapt_query(q):
     return q
 
 
-def init_db():
-    conn = get_conn()
-    c = conn.cursor()
+# ── Inicialización ───────────────────────────────────────────────────────────
 
+def _preparar_valores(c):
+    """Índice único (kpi_id, fecha, tipo): permite UPSERT y acelera las lecturas.
+    Se ejecuta una sola vez: normaliza fechas con hora y elimina duplicados previos."""
     if USE_PG:
-        c.execute('''CREATE TABLE IF NOT EXISTS maestro_kpi (
-            id SERIAL PRIMARY KEY,
-            codigo TEXT,
-            descripcion TEXT,
-            duenio TEXT,
-            unidad TEXT,
-            calculo TEXT,
-            polaridad TEXT,
-            definicion TEXT,
-            objetivo TEXT,
-            forma_calculo TEXT,
-            excluye TEXT,
-            periodicidad TEXT,
-            fuente_info TEXT,
-            tipo TEXT DEFAULT 'kpi',
-            orden INTEGER DEFAULT 0,
-            es_critico TEXT DEFAULT 'no'
-        )''')
-
-        c.execute('''CREATE TABLE IF NOT EXISTS valores (
-            id SERIAL PRIMARY KEY,
-            kpi_id INTEGER,
-            fecha TEXT,
-            tipo TEXT,
-            valor REAL,
-            FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
-        )''')
-
-        c.execute('''CREATE TABLE IF NOT EXISTS kpi_periodos_activos (
-            id SERIAL PRIMARY KEY,
-            kpi_id INTEGER,
-            fecha_inicio TEXT,
-            fecha_fin TEXT,
-            FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
-        )''')
-
-        c.execute('''CREATE TABLE IF NOT EXISTS comentarios (
-            id SERIAL PRIMARY KEY,
-            kpi_id INTEGER,
-            fecha TEXT,
-            tipo TEXT,
-            comentario TEXT,
-            plan_accion TEXT,
-            fecha_creacion TEXT,
-            FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
-        )''')
-
-        c.execute('''CREATE TABLE IF NOT EXISTS acciones (
-            id SERIAL PRIMARY KEY,
-            fecha TEXT,
-            accion TEXT,
-            descripcion TEXT,
-            reunion TEXT,
-            tema TEXT,
-            pilar_dpo TEXT,
-            responsable TEXT,
-            estado TEXT,
-            prioridad TEXT,
-            fecha_creacion TEXT,
-            fecha_modificacion TEXT
-        )''')
-
-        c.execute('''CREATE TABLE IF NOT EXISTS opciones_menu (
-            id SERIAL PRIMARY KEY,
-            categoria TEXT,
-            valor TEXT,
-            UNIQUE(categoria, valor)
-        )''')
-
-        c.execute("SELECT COUNT(*) FROM maestro_kpi WHERE tipo='kpi'")
-        if c.fetchone()[0] == 0:
-            c.execute('''INSERT INTO maestro_kpi
-                (codigo, descripcion, duenio, unidad, calculo, polaridad, tipo, orden,
-                 definicion, objetivo, forma_calculo, excluye, periodicidad, fuente_info, es_critico)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
-                ('1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'kpi', 0,
-                 'Número de lesiones que modifican tarea', 'Reducir a 0', 'Suma de eventos',
-                 'Ninguna', 'diaria', 'Registro interno', 'no'))
-
+        c.execute("SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() "
+                  "AND indexname = 'ux_valores_kpi_fecha_tipo'")
     else:
-        c.execute('''CREATE TABLE IF NOT EXISTS maestro_kpi (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            codigo TEXT,
-            descripcion TEXT,
-            duenio TEXT,
-            unidad TEXT,
-            calculo TEXT,
-            polaridad TEXT,
-            definicion TEXT,
-            objetivo TEXT,
-            forma_calculo TEXT,
-            excluye TEXT,
-            periodicidad TEXT,
-            fuente_info TEXT,
-            tipo TEXT DEFAULT 'kpi',
-            orden INTEGER DEFAULT 0,
-            es_critico TEXT DEFAULT 'no'
-        )''')
+        c.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='ux_valores_kpi_fecha_tipo'")
+    if c.fetchone():
+        return
+    c.execute("UPDATE valores SET fecha = SUBSTR(fecha, 1, 10) "
+              "WHERE LENGTH(fecha) > 10 AND fecha LIKE '____-__-__%'")
+    if USE_PG:
+        c.execute('''DELETE FROM valores a USING valores b
+                     WHERE a.id < b.id AND a.kpi_id = b.kpi_id
+                       AND a.fecha = b.fecha AND a.tipo = b.tipo''')
+    else:
+        c.execute('''DELETE FROM valores WHERE id NOT IN
+                     (SELECT MAX(id) FROM valores GROUP BY kpi_id, fecha, tipo)''')
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_valores_kpi_fecha_tipo ON valores (kpi_id, fecha, tipo)")
 
-        c.execute("PRAGMA table_info(maestro_kpi)")
-        columnas = [col[1] for col in c.fetchall()]
-        for col, defval in [('tipo', "'kpi'"), ('orden', '0'), ('es_critico', "'no'")]:
-            if col not in columnas:
-                c.execute(f"ALTER TABLE maestro_kpi ADD COLUMN {col} TEXT DEFAULT {defval}")
 
-        c.execute('''CREATE TABLE IF NOT EXISTS valores (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            kpi_id INTEGER,
-            fecha TEXT,
-            tipo TEXT,
-            valor REAL,
-            FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
-        )''')
+def init_db():
+    with conexion() as conn:
+        c = conn.cursor()
 
-        c.execute('''CREATE TABLE IF NOT EXISTS kpi_periodos_activos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            kpi_id INTEGER,
-            fecha_inicio TEXT,
-            fecha_fin TEXT,
-            FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
-        )''')
+        if USE_PG:
+            # Evita choques si varios workers arrancan a la vez
+            c.execute("SELECT pg_advisory_xact_lock(827364)")
 
-        c.execute('''CREATE TABLE IF NOT EXISTS comentarios (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            kpi_id INTEGER,
-            fecha TEXT,
-            tipo TEXT,
-            comentario TEXT,
-            plan_accion TEXT,
-            fecha_creacion TEXT,
-            FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
-        )''')
+            c.execute('''CREATE TABLE IF NOT EXISTS maestro_kpi (
+                id SERIAL PRIMARY KEY,
+                codigo TEXT,
+                descripcion TEXT,
+                duenio TEXT,
+                unidad TEXT,
+                calculo TEXT,
+                polaridad TEXT,
+                definicion TEXT,
+                objetivo TEXT,
+                forma_calculo TEXT,
+                excluye TEXT,
+                periodicidad TEXT,
+                fuente_info TEXT,
+                tipo TEXT DEFAULT 'kpi',
+                orden INTEGER DEFAULT 0,
+                es_critico TEXT DEFAULT 'no'
+            )''')
 
-        c.execute('''CREATE TABLE IF NOT EXISTS acciones (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            fecha TEXT,
-            accion TEXT,
-            descripcion TEXT,
-            reunion TEXT,
-            tema TEXT,
-            pilar_dpo TEXT,
-            responsable TEXT,
-            estado TEXT,
-            prioridad TEXT,
-            fecha_creacion TEXT,
-            fecha_modificacion TEXT
-        )''')
+            c.execute('''CREATE TABLE IF NOT EXISTS valores (
+                id SERIAL PRIMARY KEY,
+                kpi_id INTEGER,
+                fecha TEXT,
+                tipo TEXT,
+                valor DOUBLE PRECISION,
+                FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
+            )''')
 
-        c.execute('''CREATE TABLE IF NOT EXISTS opciones_menu (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            categoria TEXT,
-            valor TEXT,
-            UNIQUE(categoria, valor)
-        )''')
+            # Tablas creadas antes con REAL (4 bytes) perdían precisión en valores grandes
+            c.execute("SELECT data_type FROM information_schema.columns "
+                      "WHERE table_schema = current_schema() AND table_name='valores' AND column_name='valor'")
+            col = c.fetchone()
+            if col and col[0] == 'real':
+                c.execute("ALTER TABLE valores ALTER COLUMN valor TYPE DOUBLE PRECISION")
 
-        # Insertar opciones de menú por defecto
-        c.execute("SELECT COUNT(*) FROM opciones_menu")
-        if c.fetchone()[0] == 0:
-            opciones_default = [
-                ('reunion', 'Diaria'),
-                ('reunion', 'Semanal'),
-                ('reunion', 'Mensual'),
-                ('reunion', 'Extraordinaria'),
-                ('tema', 'Seguridad'),
-                ('tema', 'Producción'),
-                ('tema', 'Calidad'),
-                ('tema', 'Mantenimiento'),
-                ('tema', 'Logística'),
-                ('tema', 'Recursos Humanos'),
-                ('pilar_dpo', 'Pilar 1 - Seguridad'),
-                ('pilar_dpo', 'Pilar 2 - Confiabilidad'),
-                ('pilar_dpo', 'Pilar 3 - Costos'),
-                ('pilar_dpo', 'Pilar 4 - Personas'),
-                ('responsable', 'Juan Pérez'),
-                ('responsable', 'María González'),
-                ('responsable', 'Carlos Rodríguez'),
-                ('responsable', 'Ana Martínez'),
-                ('estado', 'Pendiente'),
-                ('estado', 'En progreso'),
-                ('estado', 'Completado'),
-                ('estado', 'Cancelado'),
-                ('estado', 'Bloqueado'),
-                ('prioridad', 'Alta'),
-                ('prioridad', 'Media'),
-                ('prioridad', 'Baja'),
-                ('prioridad', 'Crítica')
-            ]
-            for cat, val in opciones_default:
-                c.execute("INSERT INTO opciones_menu (categoria, valor) VALUES (?, ?)", (cat, val))
+            c.execute('''CREATE TABLE IF NOT EXISTS kpi_periodos_activos (
+                id SERIAL PRIMARY KEY,
+                kpi_id INTEGER,
+                fecha_inicio TEXT,
+                fecha_fin TEXT,
+                FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
+            )''')
 
-        c.execute("SELECT COUNT(*) FROM maestro_kpi WHERE tipo='kpi'")
-        if c.fetchone()[0] == 0:
-            c.execute('''INSERT INTO maestro_kpi
-                (codigo, descripcion, duenio, unidad, calculo, polaridad, tipo, orden,
-                 definicion, objetivo, forma_calculo, excluye, periodicidad, fuente_info, es_critico)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                ('1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'kpi', 0,
-                 'Número de lesiones que modifican tarea', 'Reducir a 0', 'Suma de eventos',
-                 'Ninguna', 'diaria', 'Registro interno', 'no'))
+            c.execute('''CREATE TABLE IF NOT EXISTS comentarios (
+                id SERIAL PRIMARY KEY,
+                kpi_id INTEGER,
+                fecha TEXT,
+                tipo TEXT,
+                comentario TEXT,
+                plan_accion TEXT,
+                fecha_creacion TEXT,
+                FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
+            )''')
 
-    conn.commit()
-    conn.close()
+            c.execute('''CREATE TABLE IF NOT EXISTS acciones (
+                id SERIAL PRIMARY KEY,
+                fecha TEXT,
+                accion TEXT,
+                descripcion TEXT,
+                reunion TEXT,
+                tema TEXT,
+                pilar_dpo TEXT,
+                responsable TEXT,
+                estado TEXT,
+                prioridad TEXT,
+                fecha_creacion TEXT,
+                fecha_modificacion TEXT
+            )''')
 
+            c.execute('''CREATE TABLE IF NOT EXISTS opciones_menu (
+                id SERIAL PRIMARY KEY,
+                categoria TEXT,
+                valor TEXT,
+                UNIQUE(categoria, valor)
+            )''')
+
+            c.execute("SELECT COUNT(*) FROM maestro_kpi WHERE tipo='kpi'")
+            if c.fetchone()[0] == 0:
+                c.execute('''INSERT INTO maestro_kpi
+                    (codigo, descripcion, duenio, unidad, calculo, polaridad, tipo, orden,
+                     definicion, objetivo, forma_calculo, excluye, periodicidad, fuente_info, es_critico)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+                    ('1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'kpi', 0,
+                     'Número de lesiones que modifican tarea', 'Reducir a 0', 'Suma de eventos',
+                     'Ninguna', 'diaria', 'Registro interno', 'no'))
+
+        else:
+            c.execute('''CREATE TABLE IF NOT EXISTS maestro_kpi (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                codigo TEXT,
+                descripcion TEXT,
+                duenio TEXT,
+                unidad TEXT,
+                calculo TEXT,
+                polaridad TEXT,
+                definicion TEXT,
+                objetivo TEXT,
+                forma_calculo TEXT,
+                excluye TEXT,
+                periodicidad TEXT,
+                fuente_info TEXT,
+                tipo TEXT DEFAULT 'kpi',
+                orden INTEGER DEFAULT 0,
+                es_critico TEXT DEFAULT 'no'
+            )''')
+
+            c.execute("PRAGMA table_info(maestro_kpi)")
+            columnas = [col[1] for col in c.fetchall()]
+            for col, defval in [('tipo', "'kpi'"), ('orden', '0'), ('es_critico', "'no'")]:
+                if col not in columnas:
+                    c.execute(f"ALTER TABLE maestro_kpi ADD COLUMN {col} TEXT DEFAULT {defval}")
+
+            c.execute('''CREATE TABLE IF NOT EXISTS valores (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kpi_id INTEGER,
+                fecha TEXT,
+                tipo TEXT,
+                valor REAL,
+                FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
+            )''')
+
+            c.execute('''CREATE TABLE IF NOT EXISTS kpi_periodos_activos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kpi_id INTEGER,
+                fecha_inicio TEXT,
+                fecha_fin TEXT,
+                FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
+            )''')
+
+            c.execute('''CREATE TABLE IF NOT EXISTS comentarios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kpi_id INTEGER,
+                fecha TEXT,
+                tipo TEXT,
+                comentario TEXT,
+                plan_accion TEXT,
+                fecha_creacion TEXT,
+                FOREIGN KEY(kpi_id) REFERENCES maestro_kpi(id)
+            )''')
+
+            c.execute('''CREATE TABLE IF NOT EXISTS acciones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha TEXT,
+                accion TEXT,
+                descripcion TEXT,
+                reunion TEXT,
+                tema TEXT,
+                pilar_dpo TEXT,
+                responsable TEXT,
+                estado TEXT,
+                prioridad TEXT,
+                fecha_creacion TEXT,
+                fecha_modificacion TEXT
+            )''')
+
+            c.execute('''CREATE TABLE IF NOT EXISTS opciones_menu (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                categoria TEXT,
+                valor TEXT,
+                UNIQUE(categoria, valor)
+            )''')
+
+            # Insertar opciones de menú por defecto
+            c.execute("SELECT COUNT(*) FROM opciones_menu")
+            if c.fetchone()[0] == 0:
+                opciones_default = [
+                    ('reunion', 'Diaria'),
+                    ('reunion', 'Semanal'),
+                    ('reunion', 'Mensual'),
+                    ('reunion', 'Extraordinaria'),
+                    ('tema', 'Seguridad'),
+                    ('tema', 'Producción'),
+                    ('tema', 'Calidad'),
+                    ('tema', 'Mantenimiento'),
+                    ('tema', 'Logística'),
+                    ('tema', 'Recursos Humanos'),
+                    ('pilar_dpo', 'Pilar 1 - Seguridad'),
+                    ('pilar_dpo', 'Pilar 2 - Confiabilidad'),
+                    ('pilar_dpo', 'Pilar 3 - Costos'),
+                    ('pilar_dpo', 'Pilar 4 - Personas'),
+                    ('responsable', 'Juan Pérez'),
+                    ('responsable', 'María González'),
+                    ('responsable', 'Carlos Rodríguez'),
+                    ('responsable', 'Ana Martínez'),
+                    ('estado', 'Pendiente'),
+                    ('estado', 'En progreso'),
+                    ('estado', 'Completado'),
+                    ('estado', 'Cancelado'),
+                    ('estado', 'Bloqueado'),
+                    ('prioridad', 'Alta'),
+                    ('prioridad', 'Media'),
+                    ('prioridad', 'Baja'),
+                    ('prioridad', 'Crítica')
+                ]
+                for cat, val in opciones_default:
+                    c.execute("INSERT INTO opciones_menu (categoria, valor) VALUES (?, ?)", (cat, val))
+
+            c.execute("SELECT COUNT(*) FROM maestro_kpi WHERE tipo='kpi'")
+            if c.fetchone()[0] == 0:
+                c.execute('''INSERT INTO maestro_kpi
+                    (codigo, descripcion, duenio, unidad, calculo, polaridad, tipo, orden,
+                     definicion, objetivo, forma_calculo, excluye, periodicidad, fuente_info, es_critico)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                    ('1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'kpi', 0,
+                     'Número de lesiones que modifican tarea', 'Reducir a 0', 'Suma de eventos',
+                     'Ninguna', 'diaria', 'Registro interno', 'no'))
+
+        # Índices (ambos motores)
+        _preparar_valores(c)
+        c.execute("CREATE INDEX IF NOT EXISTS ix_periodos_kpi ON kpi_periodos_activos (kpi_id)")
+        c.execute("CREATE INDEX IF NOT EXISTS ix_comentarios_kpi ON comentarios (kpi_id, fecha, tipo)")
+
+
+# ── MAESTRO ──────────────────────────────────────────────────────────────────
 
 def _row_to_elem(row):
     return {
@@ -267,69 +378,125 @@ def _row_to_elem(row):
         'fuente_info': row[12] or '',
         'tipo': row[13] or 'kpi',
         'orden': row[14] or 0,
-        'es_critico': row[15] if len(row) > 15 else 'no'
+        'es_critico': row[15] or 'no'
     }
 
 
 def get_elementos_ordenados():
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute("SELECT * FROM maestro_kpi ORDER BY orden, id")
-    rows = c.fetchall()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(f"SELECT {_COLS_ELEM} FROM maestro_kpi ORDER BY orden, id")
+        rows = c.fetchall()
     return [_row_to_elem(r) for r in rows]
 
 
+def _agrupar_valores(rows):
+    """rows: (kpi_id, fecha, tipo, valor) -> {kpi_id: (obj, real, gatillo)}"""
+    res = {}
+    for kpi_id, fecha, tipo, valor in rows:
+        idx = _TIPO_IDX.get(tipo)
+        if idx is None:
+            continue
+        d = res.get(kpi_id)
+        if d is None:
+            d = res[kpi_id] = ({}, {}, {})
+        d[idx][fecha] = valor
+    return res
+
+
+def get_valores_anio(year):
+    """Todos los valores del año, de todos los KPIs, en UNA sola consulta."""
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "SELECT kpi_id, fecha, tipo, valor FROM valores WHERE fecha BETWEEN ? AND ?"),
+            (f"{year}-01-01", f"{year}-12-31"))
+        rows = c.fetchall()
+    return _agrupar_valores(rows)
+
+
+def get_todos_valores():
+    """Todos los valores de todos los KPIs (para exportar), en UNA sola consulta."""
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute("SELECT kpi_id, fecha, tipo, valor FROM valores")
+        rows = c.fetchall()
+    return _agrupar_valores(rows)
+
+
 def get_valores(kpi_id, year):
-    conn = get_conn()
-    c = conn.cursor()
-    start = f"{year}-01-01"
-    end = f"{year}-12-31"
-    c.execute(adapt_query(
-        "SELECT fecha, tipo, valor FROM valores WHERE kpi_id=? AND fecha BETWEEN ? AND ?"),
-        (kpi_id, start, end))
+    return get_valores_anio_kpi(kpi_id, f"{year}-01-01", f"{year}-12-31")
+
+
+def get_valores_anio_kpi(kpi_id, start, end):
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "SELECT fecha, tipo, valor FROM valores WHERE kpi_id=? AND fecha BETWEEN ? AND ?"),
+            (kpi_id, start, end))
+        rows = c.fetchall()
     obj, real, gatillo = {}, {}, {}
-    for fecha, tipo, valor in c.fetchall():
-        if tipo == 'obj':
-            obj[fecha] = valor
-        elif tipo == 'real':
-            real[fecha] = valor
-        elif tipo == 'gatillo':
-            gatillo[fecha] = valor
-    conn.close()
+    destinos = {'obj': obj, 'real': real, 'gatillo': gatillo}
+    for fecha, tipo, valor in rows:
+        if tipo in destinos:
+            destinos[tipo][fecha] = valor
     return obj, real, gatillo
 
 
 def get_valores_completos(kpi_id):
     """Obtiene todos los valores de un KPI sin filtrar por año"""
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query(
-        "SELECT fecha, tipo, valor FROM valores WHERE kpi_id=?"),
-        (kpi_id,))
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "SELECT fecha, tipo, valor FROM valores WHERE kpi_id=?"),
+            (kpi_id,))
+        rows = c.fetchall()
     obj, real, gatillo = {}, {}, {}
-    for fecha, tipo, valor in c.fetchall():
-        if tipo == 'obj':
-            obj[fecha] = valor
-        elif tipo == 'real':
-            real[fecha] = valor
-        elif tipo == 'gatillo':
-            gatillo[fecha] = valor
-    conn.close()
+    destinos = {'obj': obj, 'real': real, 'gatillo': gatillo}
+    for fecha, tipo, valor in rows:
+        if tipo in destinos:
+            destinos[tipo][fecha] = valor
     return obj, real, gatillo
 
 
+_SQL_UPSERT_VALOR = ("INSERT INTO valores (kpi_id, fecha, tipo, valor) VALUES (?,?,?,?) "
+                     "ON CONFLICT (kpi_id, fecha, tipo) DO UPDATE SET valor = excluded.valor")
+
+
 def set_valor(kpi_id, fecha, tipo, valor):
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query("DELETE FROM valores WHERE kpi_id=? AND fecha=? AND tipo=?"),
-              (kpi_id, fecha, tipo))
-    if valor is not None and valor != '':
-        c.execute(adapt_query(
-            "INSERT INTO valores (kpi_id, fecha, tipo, valor) VALUES (?,?,?,?)"),
-            (kpi_id, fecha, tipo, float(valor)))
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        if valor is not None and valor != '':
+            c.execute(adapt_query(_SQL_UPSERT_VALOR), (kpi_id, fecha, tipo, float(valor)))
+        else:
+            c.execute(adapt_query("DELETE FROM valores WHERE kpi_id=? AND fecha=? AND tipo=?"),
+                      (kpi_id, fecha, tipo))
+
+
+def upsert_valores_masivo(registros):
+    """
+    Guarda muchos valores en una sola transacción.
+    registros: iterable de tuplas (kpi_id, fecha, tipo, valor). Si hay repetidos, gana el último.
+    """
+    unicos = {}
+    for kpi_id, fecha, tipo, valor in registros:
+        if valor is None or valor == '':
+            continue
+        unicos[(kpi_id, fecha, tipo)] = float(valor)
+    filas = [(k[0], k[1], k[2], v) for k, v in unicos.items()]
+    if not filas:
+        return 0
+    with conexion() as conn:
+        c = conn.cursor()
+        sufijo = " ON CONFLICT (kpi_id, fecha, tipo) DO UPDATE SET valor = excluded.valor"
+        if USE_PG:
+            psycopg2.extras.execute_values(
+                c, "INSERT INTO valores (kpi_id, fecha, tipo, valor) VALUES %s" + sufijo,
+                filas, page_size=1000)
+        else:
+            c.executemany(
+                "INSERT INTO valores (kpi_id, fecha, tipo, valor) VALUES (?,?,?,?)" + sufijo, filas)
+    return len(filas)
 
 
 def importar_valores_masivos(kpi_id, valores_list):
@@ -337,212 +504,206 @@ def importar_valores_masivos(kpi_id, valores_list):
     Importa múltiples valores de forma masiva
     valores_list: lista de tuplas (fecha, tipo, valor)
     """
-    conn = get_conn()
-    c = conn.cursor()
-    
-    for fecha, tipo, valor in valores_list:
-        if valor is not None and valor != '':
-            c.execute(adapt_query("DELETE FROM valores WHERE kpi_id=? AND fecha=? AND tipo=?"),
-                      (kpi_id, fecha, tipo))
-            c.execute(adapt_query(
-                "INSERT INTO valores (kpi_id, fecha, tipo, valor) VALUES (?,?,?,?)"),
-                (kpi_id, fecha, tipo, float(valor)))
-    
-    conn.commit()
-    conn.close()
+    return upsert_valores_masivo((kpi_id, fecha, tipo, valor) for fecha, tipo, valor in valores_list)
+
+
+def _params_elemento(data, orden):
+    return (data.get('codigo'), data.get('descripcion'), data.get('duenio'), data.get('unidad'),
+            data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
+            data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
+            data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
+            orden, data.get('es_critico', 'no'))
 
 
 def agregar_elemento(data):
-    conn = get_conn()
-    c = conn.cursor()
-    if data.get('tipo', 'kpi') == 'kpi':
-        c.execute(adapt_query(
-            "SELECT id FROM maestro_kpi WHERE codigo=? AND tipo='kpi'"), (data['codigo'],))
-        if c.fetchone():
-            conn.close()
-            raise ValueError("El código ya existe")
-    c.execute("SELECT MAX(orden) FROM maestro_kpi")
-    max_orden = c.fetchone()[0] or 0
-    nuevo_orden = max_orden + 1
-    if USE_PG:
-        c.execute('''INSERT INTO maestro_kpi
-            (codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo,
-             forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
-            (data.get('codigo'), data.get('descripcion'), data.get('duenio'), data.get('unidad'),
-             data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
-             data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
-             data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
-             nuevo_orden, data.get('es_critico', 'no')))
-        new_id = c.fetchone()[0]
-    else:
-        c.execute('''INSERT INTO maestro_kpi
-            (codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo,
-             forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-            (data.get('codigo'), data.get('descripcion'), data.get('duenio'), data.get('unidad'),
-             data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
-             data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
-             data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
-             nuevo_orden, data.get('es_critico', 'no')))
-        new_id = c.lastrowid
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        if data.get('tipo', 'kpi') == 'kpi':
+            c.execute(adapt_query(
+                "SELECT id FROM maestro_kpi WHERE codigo=? AND tipo='kpi'"), (data['codigo'],))
+            if c.fetchone():
+                raise ValueError("El código ya existe")
+        c.execute("SELECT MAX(orden) FROM maestro_kpi")
+        max_orden = int(c.fetchone()[0] or 0)
+        nuevo_orden = max_orden + 1
+        sql = ("INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(15) + ")")
+        params = _params_elemento(data, nuevo_orden)
+        if USE_PG:
+            c.execute(sql + " RETURNING id", params)
+            new_id = c.fetchone()[0]
+        else:
+            c.execute(sql, params)
+            new_id = c.lastrowid
     return new_id
 
 
+def agregar_elementos_masivo(elementos):
+    """Inserta muchos elementos ya validados en una sola transacción. Devuelve la cantidad."""
+    if not elementos:
+        return 0
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute("SELECT MAX(orden) FROM maestro_kpi")
+        orden = int(c.fetchone()[0] or 0)
+        filas = []
+        for data in elementos:
+            orden += 1
+            filas.append(_params_elemento(data, orden))
+        if USE_PG:
+            psycopg2.extras.execute_values(
+                c, "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES %s", filas, page_size=500)
+        else:
+            c.executemany(
+                "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(15) + ")", filas)
+    return len(filas)
+
+
 def actualizar_elemento(elemento_id, data):
-    conn = get_conn()
-    c = conn.cursor()
-    if data.get('tipo', 'kpi') == 'kpi' and 'codigo' in data:
-        c.execute(adapt_query(
-            "SELECT id FROM maestro_kpi WHERE codigo=? AND tipo='kpi' AND id != ?"),
-            (data['codigo'], elemento_id))
-        if c.fetchone():
-            conn.close()
-            raise ValueError("El código ya existe")
-    c.execute(adapt_query('''UPDATE maestro_kpi SET
-        codigo=?, descripcion=?, duenio=?, unidad=?, calculo=?, polaridad=?,
-        definicion=?, objetivo=?, forma_calculo=?, excluye=?, periodicidad=?,
-        fuente_info=?, tipo=?, es_critico=?
-        WHERE id=?'''),
-        (data.get('codigo'), data.get('descripcion'), data.get('duenio'), data.get('unidad'),
-         data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
-         data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
-         data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
-         data.get('es_critico', 'no'), elemento_id))
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        if data.get('tipo', 'kpi') == 'kpi' and 'codigo' in data:
+            c.execute(adapt_query(
+                "SELECT id FROM maestro_kpi WHERE codigo=? AND tipo='kpi' AND id != ?"),
+                (data['codigo'], elemento_id))
+            if c.fetchone():
+                raise ValueError("El código ya existe")
+        c.execute(adapt_query('''UPDATE maestro_kpi SET
+            codigo=?, descripcion=?, duenio=?, unidad=?, calculo=?, polaridad=?,
+            definicion=?, objetivo=?, forma_calculo=?, excluye=?, periodicidad=?,
+            fuente_info=?, tipo=?, es_critico=?
+            WHERE id=?'''),
+            (data.get('codigo'), data.get('descripcion'), data.get('duenio'), data.get('unidad'),
+             data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
+             data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
+             data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
+             data.get('es_critico', 'no'), elemento_id))
 
 
 def eliminar_elemento(elemento_id):
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query("DELETE FROM valores WHERE kpi_id=?"), (elemento_id,))
-    c.execute(adapt_query("DELETE FROM maestro_kpi WHERE id=?"), (elemento_id,))
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        # En PostgreSQL las claves foráneas se respetan: hay que borrar primero lo que depende del KPI
+        c.execute(adapt_query("DELETE FROM valores WHERE kpi_id=?"), (elemento_id,))
+        c.execute(adapt_query("DELETE FROM comentarios WHERE kpi_id=?"), (elemento_id,))
+        c.execute(adapt_query("DELETE FROM kpi_periodos_activos WHERE kpi_id=?"), (elemento_id,))
+        c.execute(adapt_query("DELETE FROM maestro_kpi WHERE id=?"), (elemento_id,))
 
 
 def insertar_separador_despues_de(elemento_id, titulo="---"):
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query("SELECT orden FROM maestro_kpi WHERE id=?"), (elemento_id,))
-    row = c.fetchone()
-    if not row:
-        conn.close()
-        return
-    orden_ref = row[0]
-    c.execute(adapt_query("UPDATE maestro_kpi SET orden = orden + 1 WHERE orden > ?"), (orden_ref,))
-    nuevo_orden = orden_ref + 1
-    c.execute(adapt_query('''INSERT INTO maestro_kpi
-        (codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo,
-         forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'''),
-        (None, titulo, '', '', '', '', '', '', '', '', '', '', 'separador', nuevo_orden, 'no'))
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query("SELECT orden FROM maestro_kpi WHERE id=?"), (elemento_id,))
+        row = c.fetchone()
+        if not row:
+            return
+        orden_ref = row[0]
+        c.execute(adapt_query("UPDATE maestro_kpi SET orden = orden + 1 WHERE orden > ?"), (orden_ref,))
+        nuevo_orden = orden_ref + 1
+        c.execute(adapt_query('''INSERT INTO maestro_kpi
+            (codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo,
+             forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'''),
+            (None, titulo, '', '', '', '', '', '', '', '', '', '', 'separador', nuevo_orden, 'no'))
 
 
 def reordenar_elementos(ordenes):
-    conn = get_conn()
-    c = conn.cursor()
-    for item in ordenes:
-        c.execute(adapt_query("UPDATE maestro_kpi SET orden = ? WHERE id = ?"),
-                  (item['orden'], item['id']))
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.executemany(adapt_query("UPDATE maestro_kpi SET orden = ? WHERE id = ?"),
+                      [(item['orden'], item['id']) for item in ordenes])
 
 
 def obtener_elemento_por_id(elemento_id):
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query("SELECT * FROM maestro_kpi WHERE id=?"), (elemento_id,))
-    row = c.fetchone()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(f"SELECT {_COLS_ELEM} FROM maestro_kpi WHERE id=?"), (elemento_id,))
+        row = c.fetchone()
     if row:
         return _row_to_elem(row)
     return None
 
 
+# ── PERÍODOS ACTIVOS ─────────────────────────────────────────────────────────
+
 def get_periodos_activos(kpi_id):
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query(
-        "SELECT id, fecha_inicio, fecha_fin FROM kpi_periodos_activos WHERE kpi_id=? ORDER BY fecha_inicio"),
-        (kpi_id,))
-    rows = c.fetchall()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "SELECT id, fecha_inicio, fecha_fin FROM kpi_periodos_activos WHERE kpi_id=? ORDER BY fecha_inicio"),
+            (kpi_id,))
+        rows = c.fetchall()
     return [{'id': r[0], 'fecha_inicio': r[1], 'fecha_fin': r[2]} for r in rows]
 
 
+def get_todos_periodos_activos():
+    """{kpi_id: [(fecha_inicio, fecha_fin), ...]} de todos los KPIs en UNA sola consulta."""
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute("SELECT kpi_id, fecha_inicio, fecha_fin FROM kpi_periodos_activos")
+        rows = c.fetchall()
+    res = {}
+    for kpi_id, ini, fin in rows:
+        res.setdefault(kpi_id, []).append((ini, fin))
+    return res
+
+
+def activo_en_rango(periodos_kpi, fecha_inicio_str, fecha_fin_str):
+    """Misma regla que kpi_activo_en_rango pero sobre períodos ya cargados en memoria."""
+    if not periodos_kpi:
+        return True
+    return any(ini <= fecha_fin_str and fin >= fecha_inicio_str for ini, fin in periodos_kpi)
+
+
 def agregar_periodo_activo(kpi_id, fecha_inicio, fecha_fin):
-    conn = get_conn()
-    c = conn.cursor()
-    if USE_PG:
-        c.execute(
-            "INSERT INTO kpi_periodos_activos (kpi_id, fecha_inicio, fecha_fin) VALUES (%s,%s,%s) RETURNING id",
-            (kpi_id, fecha_inicio, fecha_fin))
-        new_id = c.fetchone()[0]
-    else:
-        c.execute(
-            "INSERT INTO kpi_periodos_activos (kpi_id, fecha_inicio, fecha_fin) VALUES (?,?,?)",
-            (kpi_id, fecha_inicio, fecha_fin))
-        new_id = c.lastrowid
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        sql = "INSERT INTO kpi_periodos_activos (kpi_id, fecha_inicio, fecha_fin) VALUES (" + ph(3) + ")"
+        if USE_PG:
+            c.execute(sql + " RETURNING id", (kpi_id, fecha_inicio, fecha_fin))
+            new_id = c.fetchone()[0]
+        else:
+            c.execute(sql, (kpi_id, fecha_inicio, fecha_fin))
+            new_id = c.lastrowid
     return new_id
 
 
 def eliminar_periodo_activo(periodo_id):
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query("DELETE FROM kpi_periodos_activos WHERE id=?"), (periodo_id,))
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query("DELETE FROM kpi_periodos_activos WHERE id=?"), (periodo_id,))
 
 
 def kpi_activo_en_rango(kpi_id, fecha_inicio_str, fecha_fin_str):
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query("SELECT COUNT(*) FROM kpi_periodos_activos WHERE kpi_id=?"), (kpi_id,))
-    total = c.fetchone()[0]
-    if total == 0:
-        conn.close()
-        return True
-    c.execute(adapt_query(
-        "SELECT COUNT(*) FROM kpi_periodos_activos WHERE kpi_id=? AND fecha_inicio <= ? AND fecha_fin >= ?"),
-        (kpi_id, fecha_fin_str, fecha_inicio_str))
-    activo = c.fetchone()[0] > 0
-    conn.close()
-    return activo
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "SELECT fecha_inicio, fecha_fin FROM kpi_periodos_activos WHERE kpi_id=?"), (kpi_id,))
+        periodos = c.fetchall()
+    return activo_en_rango(periodos, fecha_inicio_str, fecha_fin_str)
 
 
 # ── COMENTARIOS ──────────────────────────────────────────────────────────────
 
 def guardar_comentario(kpi_id, fecha, tipo, comentario, plan_accion):
-    conn = get_conn()
-    c = conn.cursor()
-    # Eliminar comentario existente
-    c.execute(adapt_query(
-        "DELETE FROM comentarios WHERE kpi_id=? AND fecha=? AND tipo=?"),
-        (kpi_id, fecha, tipo))
-    if comentario or plan_accion:
+    with conexion() as conn:
+        c = conn.cursor()
+        # Eliminar comentario existente
         c.execute(adapt_query(
-            "INSERT INTO comentarios (kpi_id, fecha, tipo, comentario, plan_accion, fecha_creacion) VALUES (?,?,?,?,?,?)"),
-            (kpi_id, fecha, tipo, comentario, plan_accion, datetime.now().isoformat()))
-    conn.commit()
-    conn.close()
+            "DELETE FROM comentarios WHERE kpi_id=? AND fecha=? AND tipo=?"),
+            (kpi_id, fecha, tipo))
+        if comentario or plan_accion:
+            c.execute(adapt_query(
+                "INSERT INTO comentarios (kpi_id, fecha, tipo, comentario, plan_accion, fecha_creacion) VALUES (?,?,?,?,?,?)"),
+                (kpi_id, fecha, tipo, comentario, plan_accion, datetime.now().isoformat()))
 
 
 def obtener_comentario(kpi_id, fecha, tipo):
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query(
-        "SELECT comentario, plan_accion FROM comentarios WHERE kpi_id=? AND fecha=? AND tipo=?"),
-        (kpi_id, fecha, tipo))
-    row = c.fetchone()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "SELECT comentario, plan_accion FROM comentarios WHERE kpi_id=? AND fecha=? AND tipo=?"),
+            (kpi_id, fecha, tipo))
+        row = c.fetchone()
     if row:
         return {'comentario': row[0] or '', 'plan_accion': row[1] or ''}
     return {'comentario': '', 'plan_accion': ''}
@@ -551,11 +712,12 @@ def obtener_comentario(kpi_id, fecha, tipo):
 # ── ACCION LOG ──────────────────────────────────────────────────────────────
 
 def get_acciones():
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute("SELECT * FROM acciones ORDER BY fecha DESC, fecha_creacion DESC")
-    rows = c.fetchall()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute("SELECT id, fecha, accion, descripcion, reunion, tema, pilar_dpo, responsable, "
+                  "estado, prioridad, fecha_creacion, fecha_modificacion "
+                  "FROM acciones ORDER BY fecha DESC, fecha_creacion DESC")
+        rows = c.fetchall()
     return [{
         'id': r[0],
         'fecha': r[1],
@@ -573,81 +735,64 @@ def get_acciones():
 
 
 def crear_accion(data):
-    conn = get_conn()
-    c = conn.cursor()
     ahora = datetime.now().isoformat()
-    if USE_PG:
-        c.execute('''INSERT INTO acciones
+    with conexion() as conn:
+        c = conn.cursor()
+        sql = '''INSERT INTO acciones
             (fecha, accion, descripcion, reunion, tema, pilar_dpo, responsable, estado, prioridad, fecha_creacion, fecha_modificacion)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
-            (data['fecha'], data['accion'], data['descripcion'], data['reunion'],
-             data['tema'], data['pilar_dpo'], data['responsable'], data['estado'],
-             data['prioridad'], ahora, ahora))
-        new_id = c.fetchone()[0]
-    else:
-        c.execute('''INSERT INTO acciones
-            (fecha, accion, descripcion, reunion, tema, pilar_dpo, responsable, estado, prioridad, fecha_creacion, fecha_modificacion)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
-            (data['fecha'], data['accion'], data['descripcion'], data['reunion'],
-             data['tema'], data['pilar_dpo'], data['responsable'], data['estado'],
-             data['prioridad'], ahora, ahora))
-        new_id = c.lastrowid
-    conn.commit()
-    conn.close()
+            VALUES (''' + ph(11) + ')'
+        params = (data['fecha'], data['accion'], data['descripcion'], data['reunion'],
+                  data['tema'], data['pilar_dpo'], data['responsable'], data['estado'],
+                  data['prioridad'], ahora, ahora)
+        if USE_PG:
+            c.execute(sql + " RETURNING id", params)
+            new_id = c.fetchone()[0]
+        else:
+            c.execute(sql, params)
+            new_id = c.lastrowid
     return new_id
 
 
 def actualizar_accion(accion_id, data):
-    conn = get_conn()
-    c = conn.cursor()
     ahora = datetime.now().isoformat()
-    c.execute(adapt_query('''UPDATE acciones SET
-        fecha=?, accion=?, descripcion=?, reunion=?, tema=?, pilar_dpo=?,
-        responsable=?, estado=?, prioridad=?, fecha_modificacion=?
-        WHERE id=?'''),
-        (data['fecha'], data['accion'], data['descripcion'], data['reunion'],
-         data['tema'], data['pilar_dpo'], data['responsable'], data['estado'],
-         data['prioridad'], ahora, accion_id))
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query('''UPDATE acciones SET
+            fecha=?, accion=?, descripcion=?, reunion=?, tema=?, pilar_dpo=?,
+            responsable=?, estado=?, prioridad=?, fecha_modificacion=?
+            WHERE id=?'''),
+            (data['fecha'], data['accion'], data['descripcion'], data['reunion'],
+             data['tema'], data['pilar_dpo'], data['responsable'], data['estado'],
+             data['prioridad'], ahora, accion_id))
 
 
 def eliminar_accion(accion_id):
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(adapt_query("DELETE FROM acciones WHERE id=?"), (accion_id,))
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query("DELETE FROM acciones WHERE id=?"), (accion_id,))
 
 
 # ── OPCIONES PARA MENÚS DESPLEGABLES ────────────────────────────────────────
 
 def get_opciones_menu():
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute("SELECT categoria, valor FROM opciones_menu ORDER BY categoria, valor")
-    rows = c.fetchall()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute("SELECT categoria, valor FROM opciones_menu ORDER BY categoria, valor")
+        rows = c.fetchall()
     opciones = {}
     for cat, val in rows:
-        if cat not in opciones:
-            opciones[cat] = []
-        opciones[cat].append(val)
+        opciones.setdefault(cat, []).append(val)
     return opciones
 
 
 def agregar_opcion_menu(categoria, valor):
-    conn = get_conn()
-    c = conn.cursor()
-    # Verificar si ya existe
-    c.execute(adapt_query(
-        "SELECT id FROM opciones_menu WHERE categoria=? AND valor=?"),
-        (categoria, valor))
-    if c.fetchone():
-        conn.close()
-        return
-    c.execute(adapt_query(
-        "INSERT INTO opciones_menu (categoria, valor) VALUES (?,?)"),
-        (categoria, valor))
-    conn.commit()
-    conn.close()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "SELECT id FROM opciones_menu WHERE categoria=? AND valor=?"),
+            (categoria, valor))
+        if c.fetchone():
+            return
+        c.execute(adapt_query(
+            "INSERT INTO opciones_menu (categoria, valor) VALUES (?,?)"),
+            (categoria, valor))
