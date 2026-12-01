@@ -15,7 +15,8 @@ from db import (
     guardar_comentario, obtener_comentario, get_acciones, crear_accion,
     actualizar_accion, eliminar_accion, get_opciones_menu, agregar_opcion_menu,
     get_valores_anio, get_todos_valores, get_todos_periodos_activos, activo_en_rango,
-    upsert_valores_masivo, agregar_elementos_masivo, get_acciones_por_celda
+    upsert_valores_masivo, agregar_elementos_masivo, get_acciones_por_celda,
+    eliminar_opcion_menu
 )
 from dates import obtener_estructura_periodos
 
@@ -392,6 +393,13 @@ def get_opciones_menu_route():
 def agregar_opcion_menu_route():
     data = request.json
     agregar_opcion_menu(data['categoria'], data['valor'])
+    return jsonify({'ok': True})
+
+
+@app.route('/api/opcion_menu', methods=['DELETE'])
+def eliminar_opcion_menu_route():
+    data = request.json
+    eliminar_opcion_menu(data['categoria'], data['valor'])
     return jsonify({'ok': True})
 
 
