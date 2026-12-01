@@ -194,6 +194,10 @@
             <textarea id="comentarioTexto" rows="3" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; font-family:inherit;"></textarea>
             <label style="font-weight:bold; margin-top:10px; display:block;">Plan de acción asociado:</label>
             <textarea id="comentarioPlan" rows="2" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; font-family:inherit;"></textarea>
+            <div style="margin-top:8px;">
+                <button type="button" id="btnCrearPlanAccion" style="padding:6px 12px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#3498db; color:white; font-size:13px;">➕ Crear plan de acción en Acción Log</button>
+            </div>
+            <div id="planesAsociados" style="margin-top:8px; font-size:13px;"></div>
             <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:15px;">
                 <button class="btn btn-cancelar" onclick="cerrarModalComentario()" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#95a5a6; color:white;">Cancelar</button>
                 <button class="btn btn-guardar" id="guardarComentarioBtn" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#27ae60; color:white;">Guardar</button>
@@ -843,7 +847,8 @@
         const fecha = celda.getAttribute('data-periodo');
         const kpiCodigo = filaObj.querySelector('td[data-col-index="2"]')?.textContent || '';
 
-        comentarioData = { kpi_id: kpiId, fecha, tipo };
+        comentarioData = { kpi_id: kpiId, fecha, tipo, kpi_codigo: kpiCodigo.trim() };
+        document.getElementById('planesAsociados').innerHTML = '';
         document.getElementById('comentarioKpiInfo').textContent = kpiCodigo;
         document.getElementById('comentarioFechaInfo').textContent = fecha;
         document.getElementById('comentarioTipoInfo').textContent = tipo === 'obj' ? 'Objetivo' : tipo === 'real' ? 'Real' : 'Gatillo';
@@ -861,6 +866,7 @@
                 document.getElementById('comentarioPlan').value = '';
             });
         document.getElementById('modalComentario').style.display = 'block';
+        cargarPlanesAsociados();
     });
 
     document.getElementById('guardarComentarioBtn').addEventListener('click', async () => {
@@ -875,6 +881,53 @@
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             cerrarModalComentario();
         } catch(e) { alert('Error al guardar comentario'); }
+    });
+
+    // ── Planes de acción asociados (vinculados con Acción Log) ──────────────
+    function cargarPlanesAsociados() {
+        const cont = document.getElementById('planesAsociados');
+        const { kpi_id, fecha, tipo } = comentarioData;
+        if (!kpi_id || !fecha || !tipo) { cont.innerHTML = ''; return; }
+        fetch(`/api/acciones/celda/${kpi_id}/${fecha}/${tipo}`)
+            .then(res => res.json())
+            .then(lista => {
+                cont.innerHTML = '';
+                if (!Array.isArray(lista) || lista.length === 0) return;
+                const titulo = document.createElement('div');
+                titulo.style.cssText = 'font-weight:bold; margin-bottom:4px; color:#2c3e50;';
+                titulo.textContent = 'Planes de acción creados:';
+                cont.appendChild(titulo);
+                lista.forEach(a => {
+                    const item = document.createElement('div');
+                    item.style.cssText = 'padding:4px 0;';
+                    const link = document.createElement('a');
+                    link.href = `/accion_log?ver=${a.id}`;
+                    link.target = '_blank';
+                    link.style.cssText = 'color:#2980b9; text-decoration:underline; cursor:pointer;';
+                    link.textContent = `🔗 #${a.id} - ${a.accion}`;
+                    item.appendChild(link);
+                    const detalle = [a.estado, a.responsable].filter(Boolean).join(' · ');
+                    if (detalle) {
+                        const det = document.createElement('span');
+                        det.style.color = '#777';
+                        det.textContent = ` (${detalle})`;
+                        item.appendChild(det);
+                    }
+                    cont.appendChild(item);
+                });
+            })
+            .catch(() => { cont.innerHTML = ''; });
+    }
+
+    document.getElementById('btnCrearPlanAccion').addEventListener('click', () => {
+        const { kpi_id, fecha, tipo, kpi_codigo } = comentarioData;
+        const params = new URLSearchParams({ nuevo: '1', kpi_id, fecha, tipo, kpi: kpi_codigo || '' });
+        window.open('/accion_log?' + params.toString(), '_blank');
+    });
+
+    // Al volver desde Acción Log, refresca la lista de planes de la celda
+    window.addEventListener('focus', () => {
+        if (document.getElementById('modalComentario').style.display === 'block') cargarPlanesAsociados();
     });
 
     function cerrarModalComentario() { document.getElementById('modalComentario').style.display = 'none'; }
