@@ -38,6 +38,17 @@
         .input-agregar-opcion input { padding: 4px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; }
         .btn-opcion { background: #8e44ad; color: white; padding: 3px 10px; font-size: 12px; border: none; border-radius: 4px; cursor: pointer; }
         .btn-opcion:hover { background: #732d91; }
+        .filtro-btn { background: none; border: none; color: #bdc3c7; cursor: pointer; font-size: 12px; margin-left: 4px; padding: 0 2px; }
+        .filtro-btn:hover { color: white; }
+        .filtro-btn.activo { color: #f1c40f; }
+        .filtro-menu { display: none; position: fixed; z-index: 500; background: white; color: #333; border: 1px solid #bbb; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.25); width: 240px; padding: 8px; font-size: 13px; font-weight: normal; }
+        .filtro-menu input[type=text] { width: 100%; padding: 5px; border: 1px solid #ccc; border-radius: 4px; margin-bottom: 6px; }
+        .filtro-lista { max-height: 220px; overflow-y: auto; border: 1px solid #eee; padding: 4px; margin-bottom: 6px; }
+        .filtro-lista label { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; }
+        .filtro-acciones { display: flex; justify-content: space-between; gap: 6px; }
+        .filtro-acciones button { padding: 5px 10px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 12px; }
+        .btn-opcion-del { background: #e74c3c; }
+        .btn-opcion-del:hover { background: #c0392b; }
     </style>
 </head>
 <body>
@@ -105,6 +116,7 @@
                     <div class="input-agregar-opcion">
                         <input type="text" id="nuevaReunion" placeholder="Nueva opción">
                         <button type="button" class="btn-opcion" onclick="agregarOpcion('reunion')">+</button>
+                        <button type="button" class="btn-opcion btn-opcion-del" onclick="eliminarOpcion('reunion')" title="Eliminar la opción seleccionada en el desplegable">🗑</button>
                     </div>
                 </div>
                 <div class="form-group">
@@ -113,6 +125,7 @@
                     <div class="input-agregar-opcion">
                         <input type="text" id="nuevoTema" placeholder="Nueva opción">
                         <button type="button" class="btn-opcion" onclick="agregarOpcion('tema')">+</button>
+                        <button type="button" class="btn-opcion btn-opcion-del" onclick="eliminarOpcion('tema')" title="Eliminar la opción seleccionada en el desplegable">🗑</button>
                     </div>
                 </div>
                 <div class="form-group">
@@ -121,6 +134,7 @@
                     <div class="input-agregar-opcion">
                         <input type="text" id="nuevoPilar" placeholder="Nueva opción">
                         <button type="button" class="btn-opcion" onclick="agregarOpcion('pilar_dpo')">+</button>
+                        <button type="button" class="btn-opcion btn-opcion-del" onclick="eliminarOpcion('pilar_dpo')" title="Eliminar la opción seleccionada en el desplegable">🗑</button>
                     </div>
                 </div>
             </div>
@@ -131,6 +145,7 @@
                     <div class="input-agregar-opcion">
                         <input type="text" id="nuevoResponsable" placeholder="Nueva opción">
                         <button type="button" class="btn-opcion" onclick="agregarOpcion('responsable')">+</button>
+                        <button type="button" class="btn-opcion btn-opcion-del" onclick="eliminarOpcion('responsable')" title="Eliminar la opción seleccionada en el desplegable">🗑</button>
                     </div>
                 </div>
                 <div class="form-group">
@@ -139,6 +154,7 @@
                     <div class="input-agregar-opcion">
                         <input type="text" id="nuevoEstado" placeholder="Nueva opción">
                         <button type="button" class="btn-opcion" onclick="agregarOpcion('estado')">+</button>
+                        <button type="button" class="btn-opcion btn-opcion-del" onclick="eliminarOpcion('estado')" title="Eliminar la opción seleccionada en el desplegable">🗑</button>
                     </div>
                 </div>
                 <div class="form-group">
@@ -147,6 +163,7 @@
                     <div class="input-agregar-opcion">
                         <input type="text" id="nuevaPrioridad" placeholder="Nueva opción">
                         <button type="button" class="btn-opcion" onclick="agregarOpcion('prioridad')">+</button>
+                        <button type="button" class="btn-opcion btn-opcion-del" onclick="eliminarOpcion('prioridad')" title="Eliminar la opción seleccionada en el desplegable">🗑</button>
                     </div>
                 </div>
             </div>
@@ -243,24 +260,61 @@
         }
     }
 
+    const INPUT_NUEVA_OPCION = {
+        reunion: 'nuevaReunion', tema: 'nuevoTema', pilar_dpo: 'nuevoPilar',
+        responsable: 'nuevoResponsable', estado: 'nuevoEstado', prioridad: 'nuevaPrioridad'
+    };
+
     async function agregarOpcion(categoria) {
-        const inputId = `nuevo${categoria.charAt(0).toUpperCase() + categoria.slice(1)}`;
-        const input = document.getElementById(inputId);
+        const input = document.getElementById(INPUT_NUEVA_OPCION[categoria]);
         const valor = input.value.trim();
         if (!valor) { alert('Ingresá un valor'); return; }
         try {
-            await fetch('/api/opcion_menu', {
+            const resp = await fetch('/api/opcion_menu', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({categoria, valor})
             });
+            if (!resp.ok) throw new Error(`Error ${resp.status}`);
             input.value = '';
             await cargarOpcionesMenu();
             cargarOpcionesEnSelects();
+            document.getElementById(categoria).value = valor;   // deja seleccionada la opción nueva
         } catch(e) {
             alert('Error al agregar opción: ' + e.message);
         }
     }
+
+    async function eliminarOpcion(categoria) {
+        const sel = document.getElementById(categoria);
+        const valor = sel.value;
+        if (!valor) { alert('Seleccioná primero en el desplegable la opción que querés eliminar'); return; }
+        if (!confirm(`¿Eliminar la opción "${valor}" de la lista?\n(Las acciones que ya la usan no se modifican)`)) return;
+        try {
+            const resp = await fetch('/api/opcion_menu', {
+                method: 'DELETE',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({categoria, valor})
+            });
+            if (!resp.ok) throw new Error(`Error ${resp.status}`);
+            await cargarOpcionesMenu();
+            cargarOpcionesEnSelects();
+            sel.value = '';
+        } catch(e) {
+            alert('Error al eliminar opción: ' + e.message);
+        }
+    }
+
+    // Enter en un campo "Nueva opción" agrega la opción (en vez de enviar el formulario)
+    document.querySelectorAll('.input-agregar-opcion input').forEach(inp => {
+        inp.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const cat = Object.keys(INPUT_NUEVA_OPCION).find(k => INPUT_NUEVA_OPCION[k] === inp.id);
+                if (cat) agregarOpcion(cat);
+            }
+        });
+    });
 
     async function cargarAcciones() {
         try {
@@ -269,7 +323,7 @@
             accionesCache = acciones;
             const tbody = document.getElementById('cuerpoAcciones');
             tbody.innerHTML = '';
-            for (const a of acciones) {
+            for (const a of aplicarFiltros(acciones)) {
                 const row = tbody.insertRow();
                 row.insertCell(0).textContent = a.fecha || '';
                 row.insertCell(1).textContent = a.accion || '';
@@ -352,6 +406,106 @@
     document.querySelector('.close').onclick = cerrarModal;
     window.onclick = (e) => { if (e.target === document.getElementById('modalForm')) cerrarModal(); };
 
+    // ── Filtros por columna (estilo Excel) ─────────────────────────────────
+    const fmtFechaHora = (v) => v ? v.replace('T', ' ').slice(0, 19) : '';
+    const kpiTexto = (a) => a.kpi_id ? `${a.kpi_codigo || a.kpi_id} · ${etiquetaTipo(a.kpi_tipo)} · ${a.kpi_fecha || ''}` : '';
+    const VALOR_COLUMNA = [
+        a => a.fecha || '', a => a.accion || '', a => a.descripcion || '', a => a.reunion || '',
+        a => a.tema || '', a => a.pilar_dpo || '', a => a.responsable || '', a => a.estado || '',
+        a => a.prioridad || '', a => fmtFechaHora(a.fecha_creacion), a => fmtFechaHora(a.fecha_modificacion), kpiTexto
+    ];
+    const filtros = {};            // { indiceColumna: Set(valores permitidos) }
+    let menuFiltro = null, colMenu = null;
+
+    function aplicarFiltros(acciones) {
+        const cols = Object.keys(filtros);
+        if (cols.length === 0) return acciones;
+        return acciones.filter(a => cols.every(c => filtros[c].has(VALOR_COLUMNA[c](a))));
+    }
+
+    function actualizarBotonesFiltro() {
+        document.querySelectorAll('#tablaAcciones thead .filtro-btn').forEach(b => {
+            b.classList.toggle('activo', !!filtros[b.dataset.col]);
+        });
+    }
+
+    function cerrarMenuFiltro() {
+        if (menuFiltro) menuFiltro.style.display = 'none';
+        colMenu = null;
+    }
+
+    function abrirMenuFiltro(col, boton) {
+        if (colMenu === col) { cerrarMenuFiltro(); return; }
+        colMenu = col;
+        const valores = [...new Set(accionesCache.map(a => VALOR_COLUMNA[col](a)))].sort((x, y) => x.localeCompare(y, 'es', {numeric: true}));
+        const seleccion = new Set(filtros[col] ? [...filtros[col]] : valores);
+        menuFiltro.innerHTML = '';
+
+        const buscar = document.createElement('input');
+        buscar.type = 'text'; buscar.placeholder = 'Buscar...';
+        const lista = document.createElement('div');
+        lista.className = 'filtro-lista';
+
+        function dibujar() {
+            lista.innerHTML = '';
+            const q = buscar.value.trim().toLowerCase();
+            const visibles = valores.filter(v => (v === '' ? '(vacíos)' : v).toLowerCase().includes(q));
+            const todo = document.createElement('label');
+            const cbTodo = document.createElement('input'); cbTodo.type = 'checkbox';
+            cbTodo.checked = visibles.length > 0 && visibles.every(v => seleccion.has(v));
+            cbTodo.onchange = () => { visibles.forEach(v => cbTodo.checked ? seleccion.add(v) : seleccion.delete(v)); dibujar(); };
+            todo.appendChild(cbTodo); todo.appendChild(document.createTextNode(' (Seleccionar todo)'));
+            todo.style.fontWeight = 'bold';
+            lista.appendChild(todo);
+            visibles.forEach(v => {
+                const lb = document.createElement('label');
+                const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = seleccion.has(v);
+                cb.onchange = () => { cb.checked ? seleccion.add(v) : seleccion.delete(v); cbTodo.checked = visibles.every(x => seleccion.has(x)); };
+                lb.appendChild(cb); lb.appendChild(document.createTextNode(' ' + (v === '' ? '(vacíos)' : v)));
+                lista.appendChild(lb);
+            });
+        }
+        buscar.oninput = dibujar;
+        dibujar();
+
+        const barra = document.createElement('div');
+        barra.className = 'filtro-acciones';
+        const bLimpiar = document.createElement('button');
+        bLimpiar.textContent = 'Limpiar'; bLimpiar.style.background = '#95a5a6'; bLimpiar.style.color = 'white';
+        bLimpiar.onclick = () => { delete filtros[col]; actualizarBotonesFiltro(); cerrarMenuFiltro(); cargarAcciones(); };
+        const bAceptar = document.createElement('button');
+        bAceptar.textContent = 'Aceptar'; bAceptar.style.background = '#27ae60'; bAceptar.style.color = 'white';
+        bAceptar.onclick = () => {
+            if (valores.every(v => seleccion.has(v))) delete filtros[col]; else filtros[col] = seleccion;
+            actualizarBotonesFiltro(); cerrarMenuFiltro(); cargarAcciones();
+        };
+        barra.appendChild(bLimpiar); barra.appendChild(bAceptar);
+        menuFiltro.appendChild(buscar); menuFiltro.appendChild(lista); menuFiltro.appendChild(barra);
+
+        const r = boton.getBoundingClientRect();
+        menuFiltro.style.display = 'block';
+        menuFiltro.style.top = (r.bottom + 4) + 'px';
+        menuFiltro.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 250)) + 'px';
+        buscar.focus();
+    }
+
+    function iniciarFiltros() {
+        menuFiltro = document.createElement('div');
+        menuFiltro.className = 'filtro-menu';
+        document.body.appendChild(menuFiltro);
+        const ths = document.querySelectorAll('#tablaAcciones thead th');
+        ths.forEach((th, i) => {
+            if (i >= VALOR_COLUMNA.length) return;       // la columna "Acciones" no se filtra
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'filtro-btn'; b.dataset.col = i; b.textContent = '▼';
+            b.title = 'Filtrar esta columna';
+            b.onclick = (e) => { e.stopPropagation(); abrirMenuFiltro(i, b); };
+            th.appendChild(b);
+        });
+        document.addEventListener('click', (e) => { if (menuFiltro && !menuFiltro.contains(e.target)) cerrarMenuFiltro(); });
+        document.querySelector('.table-container').addEventListener('scroll', cerrarMenuFiltro);
+    }
+
     function procesarParametrosURL() {
         const p = new URLSearchParams(window.location.search);
         if (p.get('nuevo') === '1' && p.get('kpi_id')) {
@@ -372,6 +526,7 @@
     }
 
     async function init() {
+        iniciarFiltros();
         await cargarOpcionesMenu();
         await cargarAcciones();
         procesarParametrosURL();
