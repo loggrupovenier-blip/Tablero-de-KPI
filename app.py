@@ -1,14 +1,11 @@
 import os
-import webbrowser
-from threading import Timer
-from flask import Flask, render_template, request, jsonify, send_file
-from datetime import datetime
 import io
-import json
+import re
+from datetime import datetime, date, time as dtime, timedelta
+from flask import Flask, render_template, request, jsonify, send_file
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-from openpyxl.utils.dataframe import dataframe_to_rows
-import pandas as pd
+from openpyxl.utils.datetime import from_excel
 from db import (
     init_db, get_elementos_ordenados, get_valores, set_valor,
     agregar_elemento, actualizar_elemento, eliminar_elemento,
@@ -16,7 +13,9 @@ from db import (
     get_periodos_activos, agregar_periodo_activo, eliminar_periodo_activo,
     kpi_activo_en_rango, get_valores_completos, importar_valores_masivos,
     guardar_comentario, obtener_comentario, get_acciones, crear_accion,
-    actualizar_accion, eliminar_accion, get_opciones_menu, agregar_opcion_menu
+    actualizar_accion, eliminar_accion, get_opciones_menu, agregar_opcion_menu,
+    get_valores_anio, get_todos_valores, get_todos_periodos_activos, activo_en_rango,
+    upsert_valores_masivo, agregar_elementos_masivo
 )
 from dates import obtener_estructura_periodos
 
@@ -24,11 +23,15 @@ app = Flask(__name__)
 init_db()
 
 # ── FUNCIONES AUXILIARES PARA FORMATO HH:MM:SS ──────────────────────────────
+# Los valores de tipo HH:MM:SS se guardan en la BD como HORAS decimales (ej. 1:30:00 -> 1.5).
 
 def tiempo_a_segundos(valor):
     if valor is None or valor == '':
         return None
-    val_str = str(valor).replace('.', ':')
+    # Número (lo que viene de la BD): son horas decimales -> segundos
+    if isinstance(valor, (int, float)) and not isinstance(valor, bool):
+        return float(valor) * 3600
+    val_str = str(valor).strip().replace('.', ':')
     try:
         if ':' in val_str:
             partes = val_str.split(':')
@@ -44,10 +47,10 @@ def segundos_a_tiempo(segundos):
     if segundos is None:
         return None
     try:
-        segundos = float(segundos)
-        h = int(segundos // 3600)
-        m = int((segundos % 3600) // 60)
-        s = int(segundos % 60)
+        total = int(round(float(segundos)))   # redondear: evita 01:04:59 por decimales flotantes
+        h = total // 3600
+        m = (total % 3600) // 60
+        s = total % 60
         return f"{h:02d}:{m:02d}:{s:02d}"
     except (ValueError, TypeError):
         return None
@@ -60,52 +63,41 @@ def calcular_valor_agregado(valores, calculo):
     if calculo == 'suma':
         return sum(valores)
     elif calculo == 'promedio':
-        if len(valores) == 0:
-            return None
         return sum(valores) / len(valores)
     elif calculo == 'maximo':
         return max(valores)
     return None
 
 
-def agregar_valores_periodo(kpi, periodo, valores_diarios_obj, valores_diarios_real, valores_diarios_gatillo):
-    dias_del_periodo = periodo['dias']
+def _a_numero(v, es_tiempo):
+    if v is None or v == '':
+        return None
+    try:
+        return tiempo_a_segundos(v) if es_tiempo else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def agregar_valores_periodo(kpi, dias_keys, valores_diarios_obj, valores_diarios_real, valores_diarios_gatillo):
+    """dias_keys: lista de fechas 'YYYY-MM-DD' que componen el período."""
     calculo = kpi['calculo']
     es_tiempo = (kpi.get('unidad') == 'HH:MM:SS')
-    
-    vals_obj = []
-    vals_real = []
-    vals_gatillo = []
-    
-    for dia in dias_del_periodo:
-        # CORRECCIÓN: Limpiamos la hora si el string viene como "2024-01-01T00:00:00" para que coincida con la BD
-        dia_key = dia.split('T')[0] if isinstance(dia, str) and 'T' in dia else dia
-        
-        v_obj = valores_diarios_obj.get(dia_key)
-        v_real = valores_diarios_real.get(dia_key)
-        v_gat = valores_diarios_gatillo.get(dia_key)
-        
-        if v_obj is not None and v_obj != '':
-            try:
-                vals_obj.append(tiempo_a_segundos(v_obj) if es_tiempo else float(v_obj))
-            except (TypeError, ValueError):
-                pass
-        if v_real is not None and v_real != '':
-            try:
-                vals_real.append(tiempo_a_segundos(v_real) if es_tiempo else float(v_real))
-            except (TypeError, ValueError):
-                pass
-        if v_gat is not None and v_gat != '':
-            try:
-                vals_gatillo.append(tiempo_a_segundos(v_gat) if es_tiempo else float(v_gat))
-            except (TypeError, ValueError):
-                pass
-    
-    obj_agregado = calcular_valor_agregado(vals_obj, calculo)
-    real_agregado = calcular_valor_agregado(vals_real, calculo)
-    gatillo_agregado = calcular_valor_agregado(vals_gatillo, calculo)
-    
-    return obj_agregado, real_agregado, gatillo_agregado
+
+    vals_obj, vals_real, vals_gatillo = [], [], []
+    for dia_key in dias_keys:
+        n = _a_numero(valores_diarios_obj.get(dia_key), es_tiempo)
+        if n is not None:
+            vals_obj.append(n)
+        n = _a_numero(valores_diarios_real.get(dia_key), es_tiempo)
+        if n is not None:
+            vals_real.append(n)
+        n = _a_numero(valores_diarios_gatillo.get(dia_key), es_tiempo)
+        if n is not None:
+            vals_gatillo.append(n)
+
+    return (calcular_valor_agregado(vals_obj, calculo),
+            calcular_valor_agregado(vals_real, calculo),
+            calcular_valor_agregado(vals_gatillo, calculo))
 
 
 @app.route('/')
@@ -129,20 +121,25 @@ def api_tablero():
         year = int(request.args.get('year', datetime.now().year))
         tipo_reunion = request.args.get('tipo', 'diaria')
         periodos, meses_unicos = obtener_estructura_periodos(year, tipo_reunion)
-        
+
         periodos_json = []
+        claves = []        # fecha_inicio 'YYYY-MM-DD' de cada período
+        dias_por_periodo = []
         for p in periodos:
             periodos_json.append({
                 'nombre': p['nombre'],
                 'nombre_sub': p.get('nombre_sub', ''),
                 'fecha_inicio': p['fecha_inicio'].isoformat(),
                 'fecha_fin': p['fecha_fin'].isoformat(),
-                'dias': [d.isoformat() for d in p['dias']],
                 'clase_mes': p['clase_mes']
             })
-        
+            claves.append(p['fecha_inicio'].strftime('%Y-%m-%d'))
+            dias_por_periodo.append([d.strftime('%Y-%m-%d') for d in p['dias']])
+
         elementos = get_elementos_ordenados()
-        
+        periodos_activos = get_todos_periodos_activos()      # 1 consulta para todos los KPIs
+        valores_anio = get_valores_anio(year)                # 1 consulta para todos los valores
+
         if periodos:
             rango_inicio = periodos[0]['fecha_inicio'].date().isoformat()
             rango_fin = periodos[-1]['fecha_fin'].date().isoformat()
@@ -155,61 +152,60 @@ def api_tablero():
                 elementos_filtrados.append(elem)
             elif elem['tipo'] == 'kpi':
                 periodicidad_str = (elem.get('periodicidad') or '').strip().lower()
-                if not periodicidad_str:
-                    pass
-                else:
+                if periodicidad_str:
                     periodicidades = [p.strip() for p in periodicidad_str.split(',') if p.strip()]
                     if tipo_reunion not in periodicidades:
                         continue
-                if not kpi_activo_en_rango(elem['id'], rango_inicio, rango_fin):
+                if not activo_en_rango(periodos_activos.get(elem['id']), rango_inicio, rango_fin):
                     continue
                 elementos_filtrados.append(elem)
-        
-        kpis_filtrados = [e for e in elementos_filtrados if e['tipo'] == 'kpi']
+
         valores_obj = {}
         valores_real = {}
         valores_gatillo = {}
-        
-        for kpi in kpis_filtrados:
-            obj_guardado, real_guardado, gatillo_guardado = get_valores(kpi['id'], year)
+        vacio = ({}, {}, {})
+
+        for kpi in elementos_filtrados:
+            if kpi['tipo'] != 'kpi':
+                continue
+            obj_guardado, real_guardado, gatillo_guardado = valores_anio.get(kpi['id'], vacio)
             obj_por_periodo = {}
             real_por_periodo = {}
             gatillo_por_periodo = {}
-            
+
             es_tiempo = (kpi.get('unidad') == 'HH:MM:SS')
-            
+
             if tipo_reunion == 'diaria':
-                for p in periodos_json:
-                    fecha_key = p['fecha_inicio'].split('T')[0] 
-                    v_obj = obj_guardado.get(fecha_key, '')
-                    v_real = real_guardado.get(fecha_key, '')
-                    v_gat = gatillo_guardado.get(fecha_key, '')
-                    
-                    obj_por_periodo[fecha_key] = segundos_a_tiempo(tiempo_a_segundos(v_obj)) if es_tiempo and v_obj != '' else v_obj
-                    real_por_periodo[fecha_key] = segundos_a_tiempo(tiempo_a_segundos(v_real)) if es_tiempo and v_real != '' else v_real
-                    gatillo_por_periodo[fecha_key] = segundos_a_tiempo(tiempo_a_segundos(v_gat)) if es_tiempo and v_gat != '' else v_gat
+                for fecha_key in claves:
+                    for origen, destino in ((obj_guardado, obj_por_periodo),
+                                            (real_guardado, real_por_periodo),
+                                            (gatillo_guardado, gatillo_por_periodo)):
+                        v = origen.get(fecha_key, '')
+                        destino[fecha_key] = segundos_a_tiempo(tiempo_a_segundos(v)) if es_tiempo and v != '' else v
             else:
-                for p in periodos_json:
+                for fecha_key, dias_keys in zip(claves, dias_por_periodo):
                     try:
                         obj_calc, real_calc, gatillo_calc = agregar_valores_periodo(
-                            kpi, p, obj_guardado, real_guardado, gatillo_guardado
+                            kpi, dias_keys, obj_guardado, real_guardado, gatillo_guardado
                         )
                     except Exception as e:
                         import traceback
                         traceback.print_exc()
-                        print(f"Error agregando periodo '{p.get('nombre')}' del KPI {kpi.get('id')}: {e}")
+                        print(f"Error agregando período '{fecha_key}' del KPI {kpi.get('id')}: {e}")
                         obj_calc = real_calc = gatillo_calc = None
-                    
-                    fecha_key = p['fecha_inicio'].split('T')[0]
-                    
-                    obj_por_periodo[fecha_key] = segundos_a_tiempo(obj_calc) if es_tiempo and obj_calc is not None else (obj_calc if obj_calc is not None else '')
-                    real_por_periodo[fecha_key] = segundos_a_tiempo(real_calc) if es_tiempo and real_calc is not None else (real_calc if real_calc is not None else '')
-                    gatillo_por_periodo[fecha_key] = segundos_a_tiempo(gatillo_calc) if es_tiempo and gatillo_calc is not None else (gatillo_calc if gatillo_calc is not None else '')
-            
+
+                    for calc, destino in ((obj_calc, obj_por_periodo),
+                                          (real_calc, real_por_periodo),
+                                          (gatillo_calc, gatillo_por_periodo)):
+                        if calc is None:
+                            destino[fecha_key] = ''
+                        else:
+                            destino[fecha_key] = segundos_a_tiempo(calc) if es_tiempo else calc
+
             valores_obj[kpi['id']] = obj_por_periodo
             valores_real[kpi['id']] = real_por_periodo
             valores_gatillo[kpi['id']] = gatillo_por_periodo
-        
+
         return jsonify({
             'periodos': periodos_json,
             'elementos': elementos_filtrados,
@@ -231,12 +227,12 @@ def save_valor():
     try:
         data = request.json
         valor = data['valor']
-        
+
         if valor is not None and valor != '' and ':' in str(valor):
             segundos = tiempo_a_segundos(valor)
             if segundos is not None:
                 valor = segundos / 3600.0
-                
+
         # Asegurar que el ID sea entero para PostgreSQL
         kpi_id = int(data['kpi_id'])
         set_valor(kpi_id, data['fecha'], data['tipo'], valor)
@@ -399,6 +395,7 @@ def estilo_excel(wb, ws, titulo=None):
         header_font = Font(bold=True, color="FFFFFF")
         header_fill = PatternFill(start_color="2C3E50", end_color="2C3E50", fill_type="solid")
         header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        body_alignment = Alignment(horizontal="center", vertical="center")
         thin_border = Border(
             left=Side(style='thin'), right=Side(style='thin'),
             top=Side(style='thin'), bottom=Side(style='thin')
@@ -410,21 +407,19 @@ def estilo_excel(wb, ws, titulo=None):
                 cell.fill = header_fill
                 cell.alignment = header_alignment
                 cell.border = thin_border
-        for row in range(1, ws.max_row + 1):
-            for col in range(1, ws.max_column + 1):
-                cell = ws.cell(row=row, column=col)
-                if not cell.border:
-                    cell.border = thin_border
-                if row > 1:
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
+        for row in ws.iter_rows(min_row=2):
+            for cell in row:
+                cell.alignment = body_alignment
+        # Ancho de columnas en una sola pasada
+        anchos = {}
+        for fila in ws.iter_rows(values_only=True):
+            for idx, v in enumerate(fila, start=1):
+                if v:
+                    largo = len(str(v))
+                    if largo > anchos.get(idx, 0):
+                        anchos[idx] = largo
         for col in range(1, ws.max_column + 1):
-            max_length = 0
-            column = ws.column_dimensions[openpyxl.utils.get_column_letter(col)]
-            for row in range(1, ws.max_row + 1):
-                cell_value = ws.cell(row=row, column=col).value
-                if cell_value:
-                    max_length = max(max_length, len(str(cell_value)))
-            column.width = min(max_length + 2, 40)
+            ws.column_dimensions[openpyxl.utils.get_column_letter(col)].width = min(anchos.get(col, 0) + 2, 40)
         if titulo and ws.max_row > 0:
             ws.insert_rows(0)
             ws.cell(row=1, column=1, value=titulo)
@@ -473,6 +468,7 @@ def exportar_valores():
     try:
         kpis = get_elementos_ordenados()
         kpis_kpi = [k for k in kpis if k['tipo'] == 'kpi']
+        todos = get_todos_valores()      # 1 sola consulta para todos los KPIs
         wb = openpyxl.Workbook()
         ws_flat = wb.active
         ws_flat.title = "Valores"
@@ -482,28 +478,16 @@ def exportar_valores():
         total_importados = 0
         for kpi in kpis_kpi:
             try:
-                obj_data, real_data, gatillo_data = get_valores_completos(kpi['id'])
-                if not obj_data and not real_data and not gatillo_data:
-                    for year in range(2020, 2031):
-                        obj, real, gatillo = get_valores(kpi['id'], year)
-                        obj_data.update(obj)
-                        real_data.update(real)
-                        gatillo_data.update(gatillo)
-                for fecha, valor in obj_data.items():
-                    if valor is not None and valor != '':
-                        ws_flat.append([kpi['id'], kpi.get('codigo') or '', kpi.get('descripcion') or '', fecha, 'obj', float(valor) if valor else ''])
-                        total_importados += 1
-                for fecha, valor in real_data.items():
-                    if valor is not None and valor != '':
-                        ws_flat.append([kpi['id'], kpi.get('codigo') or '', kpi.get('descripcion') or '', fecha, 'real', float(valor) if valor else ''])
-                        total_importados += 1
-                for fecha, valor in gatillo_data.items():
-                    if valor is not None and valor != '':
-                        ws_flat.append([kpi['id'], kpi.get('codigo') or '', kpi.get('descripcion') or '', fecha, 'gatillo', float(valor) if valor else ''])
-                        total_importados += 1
-                total_obj = sum(float(v) for v in obj_data.values() if v is not None and v != '') if obj_data else 0
-                total_real = sum(float(v) for v in real_data.values() if v is not None and v != '') if real_data else 0
-                total_gatillo = sum(float(v) for v in gatillo_data.values() if v is not None and v != '') if gatillo_data else 0
+                obj_data, real_data, gatillo_data = todos.get(kpi['id'], ({}, {}, {}))
+                base = [kpi['id'], kpi.get('codigo') or '', kpi.get('descripcion') or '']
+                for tipo, datos in (('obj', obj_data), ('real', real_data), ('gatillo', gatillo_data)):
+                    for fecha, valor in sorted(datos.items()):
+                        if valor is not None and valor != '':
+                            ws_flat.append(base + [fecha, tipo, float(valor)])   # el 0 también se exporta
+                            total_importados += 1
+                total_obj = sum(float(v) for v in obj_data.values() if v is not None and v != '')
+                total_real = sum(float(v) for v in real_data.values() if v is not None and v != '')
+                total_gatillo = sum(float(v) for v in gatillo_data.values() if v is not None and v != '')
                 ws_summary.append([kpi.get('codigo') or '', kpi.get('descripcion') or '', kpi.get('duenio') or '', kpi.get('unidad') or '', kpi.get('calculo') or '', kpi.get('polaridad') or '', total_obj, total_real, total_gatillo])
             except Exception as e:
                 print(f"Error procesando KPI {kpi.get('id')}: {e}")
@@ -520,6 +504,78 @@ def exportar_valores():
         return jsonify({'error': str(e)}), 500
 
 
+# ── Helpers de importación ───────────────────────────────────────────────────
+
+def _texto(v):
+    """Celda -> texto limpio (sin '1.0' para números enteros)."""
+    if v is None:
+        return ''
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v).strip()
+
+
+def _fila_encabezado(ws, clave='codigo'):
+    """Las exportaciones/plantillas traen una fila de título arriba: ubica la fila de encabezados."""
+    for i, fila in enumerate(ws.iter_rows(min_row=1, max_row=5, values_only=True), start=1):
+        if any(isinstance(c, str) and c.strip().lower() == clave for c in fila):
+            return i
+    return 1
+
+
+def _completar(row, n):
+    row = tuple(row)
+    return row + (None,) * (n - len(row)) if len(row) < n else row
+
+
+def normalizar_fecha(raw):
+    """Devuelve 'YYYY-MM-DD' desde fecha de Excel, texto ISO o dd/mm/yyyy. '' si no es válida."""
+    if raw is None:
+        return ''
+    try:
+        if isinstance(raw, datetime):
+            return raw.date().isoformat()
+        if isinstance(raw, date):
+            return raw.isoformat()
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            return from_excel(raw).date().isoformat()
+        s = str(raw).strip()
+        m = re.match(r'^(\d{4})-(\d{1,2})-(\d{1,2})', s)
+        if m:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        m = re.match(r'^(\d{1,2})[/-](\d{1,2})[/-](\d{4})', s)
+        if m:
+            return date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat()
+    except (ValueError, TypeError, OverflowError):
+        pass
+    return ''
+
+
+def parsear_valor_importado(raw):
+    """Celda -> valor numérico (horas decimales para HH:MM:SS). None si está vacía. ValueError si es inválida."""
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        raise ValueError('valor inválido')
+    if isinstance(raw, (int, float)):      # incluye el 0
+        return float(raw)
+    if isinstance(raw, dtime):
+        return raw.hour + raw.minute / 60 + raw.second / 3600
+    if isinstance(raw, timedelta):
+        return raw.total_seconds() / 3600
+    s = str(raw).strip()
+    if s == '':
+        return None
+    if ':' in s:
+        segundos = tiempo_a_segundos(s)
+        if segundos is None:
+            raise ValueError('valor inválido')
+        return segundos / 3600.0
+    if ',' in s and '.' not in s:
+        s = s.replace(',', '.')
+    return float(s)
+
+
 @app.route('/api/importar/maestro', methods=['POST'])
 def importar_maestro():
     if 'file' not in request.files:
@@ -528,29 +584,30 @@ def importar_maestro():
     if file.filename == '':
         return jsonify({'error': 'Nombre de archivo vacío'}), 400
     try:
-        wb = openpyxl.load_workbook(io.BytesIO(file.read()))
+        wb = openpyxl.load_workbook(io.BytesIO(file.read()), data_only=True)
         ws = wb.active
-        headers = [cell.value for cell in ws[1]]
-        elementos_importados = []
+        fila_enc = _fila_encabezado(ws, 'codigo')
+        a_insertar = []
         errores = []
         existentes = get_elementos_ordenados()
-        codigos_existentes = [e['codigo'] for e in existentes if e['tipo'] == 'kpi' and e['codigo']]
-        for row_num, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        codigos_existentes = {e['codigo'] for e in existentes if e['tipo'] == 'kpi' and e['codigo']}
+        for row_num, row in enumerate(ws.iter_rows(min_row=fila_enc + 1, values_only=True), start=fila_enc + 1):
             if not row or all(cell is None for cell in row):
                 continue
-            if len(row) < 16:
-                errores.append(f"Fila {row_num}: Número de columnas incorrecto ({len(row)} esperado 16)")
-                continue
+            row = _completar(row, 16)
             try:
                 elem_data = {
-                    'tipo': str(row[1] or '').strip() or 'kpi', 'codigo': str(row[2] or '').strip() or None,
-                    'descripcion': str(row[3] or '').strip() or '', 'duenio': str(row[4] or '').strip() or '',
-                    'unidad': str(row[5] or '').strip() or '', 'calculo': str(row[6] or '').strip() or '',
-                    'polaridad': str(row[7] or '').strip() or '', 'definicion': str(row[8] or '').strip() or '',
-                    'objetivo': str(row[9] or '').strip() or '', 'forma_calculo': str(row[10] or '').strip() or '',
-                    'excluye': str(row[11] or '').strip() or '', 'periodicidad': str(row[12] or '').strip() or '',
-                    'fuente_info': str(row[13] or '').strip() or '', 'es_critico': str(row[14] or '').strip() or 'no',
+                    'tipo': _texto(row[1]).lower() or 'kpi', 'codigo': _texto(row[2]) or None,
+                    'descripcion': _texto(row[3]), 'duenio': _texto(row[4]),
+                    'unidad': _texto(row[5]), 'calculo': _texto(row[6]).lower(),
+                    'polaridad': _texto(row[7]), 'definicion': _texto(row[8]),
+                    'objetivo': _texto(row[9]), 'forma_calculo': _texto(row[10]),
+                    'excluye': _texto(row[11]), 'periodicidad': _texto(row[12]).lower(),
+                    'fuente_info': _texto(row[13]), 'es_critico': _texto(row[14]).lower().replace('í', 'i') or 'no',
                 }
+                if elem_data['tipo'] not in ('kpi', 'separador'):
+                    errores.append(f"Fila {row_num}: Tipo inválido '{elem_data['tipo']}'")
+                    continue
                 if elem_data['tipo'] == 'kpi':
                     if not elem_data['codigo']:
                         errores.append(f"Fila {row_num}: El código es obligatorio para KPIs")
@@ -561,11 +618,12 @@ def importar_maestro():
                     if not elem_data['descripcion']:
                         errores.append(f"Fila {row_num}: La descripción es obligatoria")
                         continue
-                new_id = agregar_elemento(elem_data)
-                elementos_importados.append(new_id)
+                    codigos_existentes.add(elem_data['codigo'])
+                a_insertar.append(elem_data)
             except Exception as e:
                 errores.append(f"Fila {row_num}: {str(e)}")
-        return jsonify({'ok': True, 'importados': len(elementos_importados), 'errores': errores})
+        importados = agregar_elementos_masivo(a_insertar)    # una sola transacción
+        return jsonify({'ok': True, 'importados': importados, 'errores': errores})
     except Exception as e:
         return jsonify({'error': f'Error al procesar el archivo: {str(e)}'}), 400
 
@@ -578,48 +636,41 @@ def importar_valores():
     if file.filename == '':
         return jsonify({'error': 'Nombre de archivo vacío'}), 400
     try:
-        wb = openpyxl.load_workbook(io.BytesIO(file.read()))
+        wb = openpyxl.load_workbook(io.BytesIO(file.read()), data_only=True)
         ws = wb.active
+        fila_enc = _fila_encabezado(ws, 'codigo')
         elementos = get_elementos_ordenados()
         codigo_to_id = {e['codigo']: e['id'] for e in elementos if e['tipo'] == 'kpi' and e['codigo']}
-        valores_importados = 0
+        registros = []
         errores = []
-        for row_num, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        for row_num, row in enumerate(ws.iter_rows(min_row=fila_enc + 1, values_only=True), start=fila_enc + 1):
             if not row or all(cell is None for cell in row):
                 continue
-            if len(row) < 6:
-                errores.append(f"Fila {row_num}: Número de columnas incorrecto ({len(row)} esperado 6)")
-                continue
+            row = _completar(row, 6)
             try:
-                codigo = str(row[1] or '').strip()
-                fecha = str(row[3] or '').strip()
-                tipo = str(row[4] or '').strip().lower()
-                valor_str = str(row[5] or '').strip()
+                codigo = _texto(row[1])
+                fecha = normalizar_fecha(row[3])
+                tipo = _texto(row[4]).lower()
                 if not codigo or codigo not in codigo_to_id:
                     errores.append(f"Fila {row_num}: Código '{codigo}' no encontrado")
                     continue
                 if not fecha:
-                    errores.append(f"Fila {row_num}: Fecha vacía")
+                    errores.append(f"Fila {row_num}: Fecha vacía o inválida")
                     continue
                 if tipo not in ['obj', 'real', 'gatillo']:
                     errores.append(f"Fila {row_num}: Tipo inválido '{tipo}'")
                     continue
                 try:
-                    if ':' in valor_str:
-                        segundos = tiempo_a_segundos(valor_str)
-                        valor = (segundos / 3600.0) if segundos is not None else None
-                    else:
-                        valor = float(valor_str) if valor_str else None
+                    valor = parsear_valor_importado(row[5])
                 except ValueError:
-                    errores.append(f"Fila {row_num}: Valor '{valor_str}' no es válido")
+                    errores.append(f"Fila {row_num}: Valor '{row[5]}' no es válido")
                     continue
                 if valor is not None:
-                    kpi_id = codigo_to_id[codigo]
-                    set_valor(kpi_id, fecha, tipo, valor)
-                    valores_importados += 1
+                    registros.append((codigo_to_id[codigo], fecha, tipo, valor))
             except Exception as e:
                 errores.append(f"Fila {row_num}: {str(e)}")
-        return jsonify({'ok': True, 'importados': valores_importados, 'errores': errores})
+        upsert_valores_masivo(registros)     # una sola transacción
+        return jsonify({'ok': True, 'importados': len(registros), 'errores': errores})
     except Exception as e:
         return jsonify({'error': f'Error al procesar el archivo: {str(e)}'}), 400
 
