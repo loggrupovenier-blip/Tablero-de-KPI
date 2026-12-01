@@ -138,6 +138,21 @@ def _preparar_valores(c):
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_valores_kpi_fecha_tipo ON valores (kpi_id, fecha, tipo)")
 
 
+def _migrar_acciones(c):
+    """Agrega a 'acciones' las columnas que vinculan el plan con la celda del tablero (kpi, fecha, tipo)."""
+    nuevas = [('kpi_id', 'INTEGER'), ('kpi_fecha', 'TEXT'), ('kpi_tipo', 'TEXT')]
+    if USE_PG:
+        for nombre, tipo in nuevas:
+            c.execute(f"ALTER TABLE acciones ADD COLUMN IF NOT EXISTS {nombre} {tipo}")
+    else:
+        c.execute("PRAGMA table_info(acciones)")
+        existentes = {r[1] for r in c.fetchall()}
+        for nombre, tipo in nuevas:
+            if nombre not in existentes:
+                c.execute(f"ALTER TABLE acciones ADD COLUMN {nombre} {tipo}")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_acciones_celda ON acciones (kpi_id, kpi_fecha, kpi_tipo)")
+
+
 def init_db():
     with conexion() as conn:
         c = conn.cursor()
@@ -352,6 +367,9 @@ def init_db():
                     ('1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'kpi', 0,
                      'Número de lesiones que modifican tarea', 'Reducir a 0', 'Suma de eventos',
                      'Ninguna', 'diaria', 'Registro interno', 'no'))
+
+        # Migración: vínculo de las acciones con la celda del tablero
+        _migrar_acciones(c)
 
         # Índices (ambos motores)
         _preparar_valores(c)
@@ -714,9 +732,11 @@ def obtener_comentario(kpi_id, fecha, tipo):
 def get_acciones():
     with conexion() as conn:
         c = conn.cursor()
-        c.execute("SELECT id, fecha, accion, descripcion, reunion, tema, pilar_dpo, responsable, "
-                  "estado, prioridad, fecha_creacion, fecha_modificacion "
-                  "FROM acciones ORDER BY fecha DESC, fecha_creacion DESC")
+        c.execute("SELECT a.id, a.fecha, a.accion, a.descripcion, a.reunion, a.tema, a.pilar_dpo, a.responsable, "
+                  "a.estado, a.prioridad, a.fecha_creacion, a.fecha_modificacion, "
+                  "a.kpi_id, a.kpi_fecha, a.kpi_tipo, m.codigo "
+                  "FROM acciones a LEFT JOIN maestro_kpi m ON m.id = a.kpi_id "
+                  "ORDER BY a.fecha DESC, a.fecha_creacion DESC")
         rows = c.fetchall()
     return [{
         'id': r[0],
@@ -730,7 +750,26 @@ def get_acciones():
         'estado': r[8],
         'prioridad': r[9],
         'fecha_creacion': r[10],
-        'fecha_modificacion': r[11]
+        'fecha_modificacion': r[11],
+        'kpi_id': r[12],
+        'kpi_fecha': r[13],
+        'kpi_tipo': r[14],
+        'kpi_codigo': r[15]
+    } for r in rows]
+
+
+def get_acciones_por_celda(kpi_id, fecha, tipo):
+    """Planes de acción creados desde una celda concreta del tablero (kpi, fecha, tipo)."""
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "SELECT id, accion, estado, prioridad, responsable, fecha FROM acciones "
+            "WHERE kpi_id=? AND kpi_fecha=? AND kpi_tipo=? ORDER BY fecha_creacion DESC"),
+            (kpi_id, fecha, tipo))
+        rows = c.fetchall()
+    return [{
+        'id': r[0], 'accion': r[1] or '', 'estado': r[2] or '',
+        'prioridad': r[3] or '', 'responsable': r[4] or '', 'fecha': r[5] or ''
     } for r in rows]
 
 
@@ -739,11 +778,14 @@ def crear_accion(data):
     with conexion() as conn:
         c = conn.cursor()
         sql = '''INSERT INTO acciones
-            (fecha, accion, descripcion, reunion, tema, pilar_dpo, responsable, estado, prioridad, fecha_creacion, fecha_modificacion)
-            VALUES (''' + ph(11) + ')'
+            (fecha, accion, descripcion, reunion, tema, pilar_dpo, responsable, estado, prioridad, fecha_creacion, fecha_modificacion,
+             kpi_id, kpi_fecha, kpi_tipo)
+            VALUES (''' + ph(14) + ')'
         params = (data['fecha'], data['accion'], data['descripcion'], data['reunion'],
                   data['tema'], data['pilar_dpo'], data['responsable'], data['estado'],
-                  data['prioridad'], ahora, ahora)
+                  data['prioridad'], ahora, ahora,
+                  (int(data['kpi_id']) if data.get('kpi_id') not in (None, '') else None),
+                  data.get('kpi_fecha') or None, data.get('kpi_tipo') or None)
         if USE_PG:
             c.execute(sql + " RETURNING id", params)
             new_id = c.fetchone()[0]
