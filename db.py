@@ -838,3 +838,11 @@ def agregar_opcion_menu(categoria, valor):
         c.execute(adapt_query(
             "INSERT INTO opciones_menu (categoria, valor) VALUES (?,?)"),
             (categoria, valor))
+
+
+def eliminar_opcion_menu(categoria, valor):
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "DELETE FROM opciones_menu WHERE categoria=? AND valor=?"),
+            (categoria, valor))
