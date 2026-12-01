@@ -15,7 +15,7 @@ from db import (
     guardar_comentario, obtener_comentario, get_acciones, crear_accion,
     actualizar_accion, eliminar_accion, get_opciones_menu, agregar_opcion_menu,
     get_valores_anio, get_todos_valores, get_todos_periodos_activos, activo_en_rango,
-    upsert_valores_masivo, agregar_elementos_masivo
+    upsert_valores_masivo, agregar_elementos_masivo, get_acciones_por_celda
 )
 from dates import obtener_estructura_periodos
 
@@ -346,6 +346,11 @@ def obtener_comentario_route(kpi_id, fecha, tipo):
 @app.route('/api/acciones', methods=['GET'])
 def listar_acciones():
     return jsonify(get_acciones())
+
+
+@app.route('/api/acciones/celda/<int:kpi_id>/<fecha>/<tipo>', methods=['GET'])
+def listar_acciones_celda(kpi_id, fecha, tipo):
+    return jsonify(get_acciones_por_celda(kpi_id, fecha, tipo))
 
 
 @app.route('/api/accion', methods=['POST'])
