@@ -49,11 +49,16 @@ def agrupar_por_mes(dias):
         resultado.append((year, month, dias_list))
     return resultado
 
-def obtener_estructura_periodos(year, tipo_reunion):
+def obtener_estructura_periodos(year, tipo_reunion, feriados=None):
+    """feriados: conjunto de fechas 'YYYY-MM-DD' que se sacan del tablero."""
+    feriados = feriados or set()
+    es_feriado = lambda d: d.strftime('%Y-%m-%d') in feriados
     dias = generar_dias_ano(year, excluir_domingos=True)
     periodos = []
     if tipo_reunion == 'diaria':
         for dia in dias:
+            if es_feriado(dia):
+                continue          # el feriado no aparece como columna
             nombre_dia_es = DIAS_ES[dia.weekday()]
             periodos.append({
                 'nombre': dia.strftime('%d-%m-%Y'),
@@ -73,7 +78,7 @@ def obtener_estructura_periodos(year, tipo_reunion):
                 'nombre_sub': '',
                 'fecha_inicio': inicio,
                 'fecha_fin': fin,
-                'dias': dias_list,
+                'dias': [d for d in dias_list if not es_feriado(d)],   # el feriado no se cuenta en los cálculos
                 'clase_mes': nombre_mes_espanol(inicio)
             })
     else:  # mensual
@@ -85,7 +90,7 @@ def obtener_estructura_periodos(year, tipo_reunion):
                 'nombre_sub': '',
                 'fecha_inicio': dias_list[0],
                 'fecha_fin': dias_list[-1],
-                'dias': dias_list,
+                'dias': [d for d in dias_list if not es_feriado(d)],   # el feriado no se cuenta en los cálculos
                 'clase_mes': MESES_ES[month-1]
             })
     meses_set = set(p['clase_mes'] for p in periodos)
