@@ -211,6 +211,7 @@
     let filtroMesesActivos = new Set();
     let mapaKpis = {};
     let cargaId = 0;
+    let primeraCarga = true;
     let guardadosPendientes = 0;
     let colaGuardado = Promise.resolve();
 
@@ -282,33 +283,88 @@
         if (isNaN(fecha.getTime())) return null;
         const diffTime = hoy.getTime() - fecha.getTime();
         if (diffTime < 0) return 0;
-        return Math.floor(diffTime / (1000 * 60 * 60 * 24));
+        return Math.max(0, Math.floor(diffTime / (1000 * 60 * 60 * 24)) - 1);
+    }
+
+    function mostrarDiasAccidente(fecha) {
+        const valorElement = document.getElementById('diasAccidenteValor');
+        if (!fecha) { valorElement.textContent = '--'; return; }
+        const dias = calcularDiasAccidente(fecha);
+        valorElement.textContent = (dias === null) ? '--' : dias;
+    }
+
+    let guardandoFechaAccidente = 0;
+
+    async function guardarFechaAccidenteEnServidor(fecha) {
+        guardandoFechaAccidente++;
+        try {
+            const resp = await fetch('/api/config/fecha_ultimo_accidente', {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ valor: fecha })
+            });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        } catch(e) {
+            console.error(e);
+            alert('No se pudo guardar la fecha del último accidente en el servidor. Los otros dispositivos no la verán.');
+        } finally {
+            guardandoFechaAccidente--;
+        }
     }
 
     function actualizarDiasAccidente() {
         const input = document.getElementById('fechaAccidenteInput');
-        const valorElement = document.getElementById('diasAccidenteValor');
         const fecha = input.value;
-        if (!fecha) { valorElement.textContent = '--'; return; }
-        const dias = calcularDiasAccidente(fecha);
-        if (dias === null) { valorElement.textContent = '--'; return; }
-        valorElement.textContent = dias;
+        mostrarDiasAccidente(fecha);
+        if (!fecha || calcularDiasAccidente(fecha) === null) return;
         try { localStorage.setItem('fechaUltimoAccidente', fecha); } catch(e) {}
+        guardarFechaAccidenteEnServidor(fecha);
     }
 
+    // Copia local: solo se usa si no hay conexión con el servidor
     function cargarFechaGuardada() {
         try {
             const fechaGuardada = localStorage.getItem('fechaUltimoAccidente');
             if (fechaGuardada) {
                 document.getElementById('fechaAccidenteInput').value = fechaGuardada;
-                actualizarDiasAccidente();
+                mostrarDiasAccidente(fechaGuardada);
             }
         } catch(e) {}
     }
 
+    // La fecha vive en el servidor: se lee al iniciar y se refresca sola para que todos los dispositivos coincidan
+    async function sincronizarFechaAccidente() {
+        const input = document.getElementById('fechaAccidenteInput');
+        if (document.activeElement === input || guardandoFechaAccidente > 0) return;   // no pisar lo que se está editando
+        try {
+            const resp = await fetch('/api/config/fecha_ultimo_accidente');
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const { valor } = await resp.json();
+            if (valor) {
+                if (input.value !== valor) input.value = valor;
+                mostrarDiasAccidente(valor);
+                try { localStorage.setItem('fechaUltimoAccidente', valor); } catch(e) {}
+            } else {
+                // El servidor todavía no tiene fecha: se migra la que estaba guardada en este navegador
+                let local = null;
+                try { local = localStorage.getItem('fechaUltimoAccidente'); } catch(e) {}
+                if (local) {
+                    input.value = local;
+                    mostrarDiasAccidente(local);
+                    guardarFechaAccidenteEnServidor(local);
+                }
+            }
+        } catch(e) {
+            console.error(e);
+            cargarFechaGuardada();
+        }
+    }
+
     document.getElementById('fechaAccidenteInput').addEventListener('change', actualizarDiasAccidente);
     document.getElementById('btnActualizarAccidente').addEventListener('click', actualizarDiasAccidente);
-    cargarFechaGuardada();
+    sincronizarFechaAccidente();
+    setInterval(() => { if (!document.hidden) sincronizarFechaAccidente(); }, 30000);
+    window.addEventListener('focus', sincronizarFechaAccidente);
 
     // ── Columnas / cabecera fijas ────────────────────────────────────────────
     // Los anchos solo cambian al renderizar, filtrar meses o redimensionar la ventana
@@ -365,6 +421,7 @@
             currentData = data;
             construirFiltrosMeses(data.mesesUnicos);
             renderizarTablero();
+            if (primeraCarga) { primeraCarga = false; seleccionarMesActual(); }   // al iniciar la app: mes en curso
             estadoSpan.innerText = 'Listo';
         } catch(err) {
             if (miCarga !== cargaId) return;
@@ -372,6 +429,17 @@
             estadoSpan.innerText = 'Error';
             tableroContainer.innerHTML = `<div class="mensaje-carga">Error: ${escapeHtml(err.message)}</div>`;
         }
+    }
+
+    function seleccionarMesActual() {
+        const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+        const mes = MESES[new Date().getMonth()];
+        const chk = document.querySelector(`#filtrosCheckboxes input[value="${mes}"]`);
+        if (!chk) return;
+        document.querySelector('#filtrosCheckboxes input[value="todos"]').checked = false;
+        chk.checked = true;
+        filtroMesesActivos.add(mes);
+        aplicarFiltroMes();
     }
 
     function construirFiltrosMeses(meses) {
