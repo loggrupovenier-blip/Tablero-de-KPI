@@ -62,6 +62,11 @@
         .boton-maestro:hover { background: #732d91 !important; }
         .boton-accion-log { background: #e67e22 !important; }
         .boton-accion-log:hover { background: #d35400 !important; }
+        .boton-feriados { background: #16a085 !important; }
+        .boton-feriados:hover { background: #138d75 !important; }
+        /* Triángulo violeta en la esquina de las celdas con comentario / plan de acción (como en Excel) */
+        .editable.con-nota { position: relative; }
+        .editable.con-nota::after { content: ''; position: absolute; top: 0; right: 0; width: 0; height: 0; border-top: 9px solid #9b59b6; border-left: 9px solid transparent; pointer-events: none; }
         .separador-fila td { background-color: #ffa500 !important; color: black !important; font-weight: bold; text-align: left !important; }
         .separador-fila td.sticky-col { background-color: #ffa500 !important; }
         .top-bar { display: flex; align-items: center; justify-content: space-between; background: linear-gradient(135deg, #1a2a3a, #2c3e50); padding: 8px 20px; border-radius: 10px; margin: 10px 0 15px 0; gap: 10px; flex-wrap: nowrap; min-height: 48px; }
@@ -105,6 +110,7 @@
         <button id="cargarBtn">📊 Cargar tablero</button>
         <button id="maestroBtn" class="boton-maestro">📋 Maestro de KPI</button>
         <button id="accionLogBtn" class="boton-accion-log">📋 Accion Log</button>
+        <button id="feriadosBtn" class="boton-feriados">📅 Feriados</button>
         <hr><div id="filtrosMesesContainer"><label>Filtrar por mes</label><div id="filtrosCheckboxes"></div></div>
     </div>
 </div>
@@ -212,6 +218,7 @@
     let mapaKpis = {};
     let cargaId = 0;
     let primeraCarga = true;
+    let celdasConNota = new Set();   // claves 'kpi_id|tipo|fecha' de celdas con comentario / plan de acción
     let guardadosPendientes = 0;
     let colaGuardado = Promise.resolve();
 
@@ -249,6 +256,7 @@
     document.getElementById('toggleSidebarBtn2').addEventListener('click', toggleSidebar);
     maestroBtn.addEventListener('click', () => { window.location.href = '/maestro'; });
     accionLogBtn.addEventListener('click', () => { window.open('/accion_log', '_blank'); });
+    document.getElementById('feriadosBtn').addEventListener('click', () => { window.location.href = '/feriados'; });
 
     function mostrarAyuda() { modalAyuda.style.display = 'block'; }
     function cerrarAyuda() { modalAyuda.style.display = 'none'; }
@@ -419,6 +427,7 @@
             if (!data.mesesUnicos || !Array.isArray(data.mesesUnicos)) throw new Error('No se recibieron meses');
             data.tipo = tipo;
             currentData = data;
+            celdasConNota = new Set(data.celdasConNota || []);
             construirFiltrosMeses(data.mesesUnicos);
             renderizarTablero();
             if (primeraCarga) { primeraCarga = false; seleccionarMesActual(); }   // al iniciar la app: mes en curso
@@ -563,13 +572,13 @@
         const clasesMes = periodos.map(p => `mes-${p.clase_mes}`);
         mapaKpis = {};
 
-        function celdasEditables(tipo, mapa, unidad) {
+        function celdasEditables(tipo, mapa, unidad, kpiId) {
             const clase = 'valor-' + tipo;
             let s = '';
             for (let j = 0; j < numPeriodos; j++) {
                 const val = mapa[claves[j]];
                 const valFmt = (val !== '' && val !== null && val !== undefined) ? formatearValor(val, unidad) : '';
-                s += `<td class="${clase} ${clasesMes[j]} editable" contenteditable="true" data-periodo="${claves[j]}" data-tipo="${tipo}">${valFmt}</td>`;
+                s += `<td class="${clase} ${clasesMes[j]} editable${celdasConNota.has(kpiId + '|' + tipo + '|' + claves[j]) ? ' con-nota' : ''}" contenteditable="true" data-periodo="${claves[j]}" data-tipo="${tipo}">${valFmt}</td>`;
             }
             return s;
         }
@@ -625,21 +634,21 @@
                 h.push(`<td class="sticky-col" rowspan="${rowspan}" data-col-index="6">${escapeHtml(polaridad)}</td>`);
                 h.push(`<td class="mtd-val sticky-col" data-col-index="7"></td>`);
                 h.push(`<td class="subtitulo sticky-col" data-col-index="8">Obj</td>`);
-                h.push(celdasEditables('obj', objMap, kpi.unidad));
+                h.push(celdasEditables('obj', objMap, kpi.unidad, kpi.id));
                 h.push('</tr>');
 
                 if (esCritico) {
                     h.push(`<tr class="fila-gatillo ${claseCritica}" data-kpi-id="${kpi.id}">`);
                     h.push(`<td class="mtd-val sticky-col" data-col-index="7"></td>`);
                     h.push(`<td class="subtitulo sticky-col" data-col-index="8">Gatillo</td>`);
-                    h.push(celdasEditables('gatillo', gatilloMap, kpi.unidad));
+                    h.push(celdasEditables('gatillo', gatilloMap, kpi.unidad, kpi.id));
                     h.push('</tr>');
                 }
 
                 h.push(`<tr class="fila-real ${claseCritica}" data-kpi-id="${kpi.id}">`);
                 h.push(`<td class="mtd-val sticky-col" data-col-index="7"></td>`);
                 h.push(`<td class="subtitulo sticky-col" data-col-index="8">Real</td>`);
-                h.push(celdasEditables('real', realMap, kpi.unidad));
+                h.push(celdasEditables('real', realMap, kpi.unidad, kpi.id));
                 h.push('</tr>');
             }
         }
@@ -937,6 +946,13 @@
         cargarPlanesAsociados();
     });
 
+    function marcarCeldaNota(kpiId, fecha, tipo, tiene) {
+        const clave = `${kpiId}|${tipo}|${fecha}`;
+        if (tiene) celdasConNota.add(clave); else celdasConNota.delete(clave);
+        const celda = document.querySelector(`#tablaKPI tr[data-kpi-id="${kpiId}"] td.editable[data-tipo="${tipo}"][data-periodo="${fecha}"]`);
+        if (celda) celda.classList.toggle('con-nota', !!tiene);
+    }
+
     document.getElementById('guardarComentarioBtn').addEventListener('click', async () => {
         const texto = document.getElementById('comentarioTexto').value;
         const plan = document.getElementById('comentarioPlan').value;
@@ -947,6 +963,17 @@
                 body: JSON.stringify({ kpi_id: comentarioData.kpi_id, fecha: comentarioData.fecha, tipo: comentarioData.tipo, comentario: texto, plan_accion: plan })
             });
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            // Marca violeta de la celda: con comentario/plan escrito, o con acciones vinculadas en Acción Log
+            const { kpi_id, fecha, tipo } = comentarioData;
+            let tiene = !!(texto.trim() || plan.trim());
+            if (!tiene) {
+                try {
+                    const r = await fetch(`/api/acciones/celda/${kpi_id}/${fecha}/${tipo}`);
+                    const lista = await r.json();
+                    tiene = Array.isArray(lista) && lista.length > 0;
+                } catch(e) {}
+            }
+            marcarCeldaNota(kpi_id, fecha, tipo, tiene);
             cerrarModalComentario();
         } catch(e) { alert('Error al guardar comentario'); }
     });
@@ -960,6 +987,7 @@
             .then(res => res.json())
             .then(lista => {
                 cont.innerHTML = '';
+                if (Array.isArray(lista) && lista.length > 0) marcarCeldaNota(kpi_id, fecha, tipo, true);
                 if (!Array.isArray(lista) || lista.length === 0) return;
                 const titulo = document.createElement('div');
                 titulo.style.cssText = 'font-weight:bold; margin-bottom:4px; color:#2c3e50;';
