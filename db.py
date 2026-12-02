@@ -374,6 +374,9 @@ def init_db():
         # Configuración compartida entre dispositivos (ej.: fecha del último accidente)
         c.execute("CREATE TABLE IF NOT EXISTS configuracion (clave TEXT PRIMARY KEY, valor TEXT)")
 
+        # Feriados (se ocultan del tablero)
+        c.execute("CREATE TABLE IF NOT EXISTS feriados (fecha TEXT PRIMARY KEY, descripcion TEXT)")
+
         # Índices (ambos motores)
         _preparar_valores(c)
         c.execute("CREATE INDEX IF NOT EXISTS ix_periodos_kpi ON kpi_periodos_activos (kpi_id)")
@@ -866,3 +869,60 @@ def set_config(clave, valor):
             "INSERT INTO configuracion (clave, valor) VALUES (?,?) "
             "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"),
             (clave, valor))
+
+
+# ── FERIADOS ─────────────────────────────────────────────────────────────────
+
+def get_feriados(year=None):
+    with conexion() as conn:
+        c = conn.cursor()
+        if year:
+            c.execute(adapt_query(
+                "SELECT fecha, descripcion FROM feriados WHERE fecha >= ? AND fecha <= ? ORDER BY fecha"),
+                (f"{year}-01-01", f"{year}-12-31"))
+        else:
+            c.execute("SELECT fecha, descripcion FROM feriados ORDER BY fecha")
+        rows = c.fetchall()
+    return [{'fecha': r[0], 'descripcion': r[1] or ''} for r in rows]
+
+
+def get_feriados_set(year):
+    return {f['fecha'] for f in get_feriados(year)}
+
+
+def agregar_feriado(fecha, descripcion):
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "INSERT INTO feriados (fecha, descripcion) VALUES (?,?) "
+            "ON CONFLICT (fecha) DO UPDATE SET descripcion = EXCLUDED.descripcion"),
+            (fecha, descripcion))
+
+
+def eliminar_feriado(fecha):
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query("DELETE FROM feriados WHERE fecha=?"), (fecha,))
+
+
+# ── CELDAS CON COMENTARIO / PLAN DE ACCIÓN (marca violeta en el tablero) ─────
+
+def get_celdas_con_nota(year):
+    """Claves 'kpi_id|tipo|fecha' de las celdas del año con comentario, plan de acción o acciones vinculadas."""
+    ini, fin = f"{year}-01-01", f"{year}-12-31"
+    claves = set()
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "SELECT kpi_id, tipo, fecha FROM comentarios WHERE fecha >= ? AND fecha <= ? "
+            "AND (TRIM(COALESCE(comentario,'')) <> '' OR TRIM(COALESCE(plan_accion,'')) <> '')"),
+            (ini, fin))
+        for r in c.fetchall():
+            claves.add(f"{r[0]}|{r[1]}|{r[2]}")
+        c.execute(adapt_query(
+            "SELECT kpi_id, kpi_tipo, kpi_fecha FROM acciones "
+            "WHERE kpi_id IS NOT NULL AND kpi_fecha >= ? AND kpi_fecha <= ?"),
+            (ini, fin))
+        for r in c.fetchall():
+            claves.add(f"{r[0]}|{r[1]}|{r[2]}")
+    return sorted(claves)
