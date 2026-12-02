@@ -404,7 +404,7 @@
     document.getElementById('volverBtn').onclick = () => { window.location.href = '/'; };
     document.getElementById('agregarBtn').onclick = () => abrirModal(null);
     document.querySelector('.close').onclick = cerrarModal;
-    window.onclick = (e) => { if (e.target === document.getElementById('modalForm')) cerrarModal(); };
+    // (el modal solo se cierra con la X o con Cancelar; un click afuera ya no lo cierra)
 
     // ── Filtros por columna (estilo Excel) ─────────────────────────────────
     const fmtFechaHora = (v) => v ? v.replace('T', ' ').slice(0, 19) : '';
