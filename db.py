@@ -371,6 +371,9 @@ def init_db():
         # Migración: vínculo de las acciones con la celda del tablero
         _migrar_acciones(c)
 
+        # Configuración compartida entre dispositivos (ej.: fecha del último accidente)
+        c.execute("CREATE TABLE IF NOT EXISTS configuracion (clave TEXT PRIMARY KEY, valor TEXT)")
+
         # Índices (ambos motores)
         _preparar_valores(c)
         c.execute("CREATE INDEX IF NOT EXISTS ix_periodos_kpi ON kpi_periodos_activos (kpi_id)")
@@ -846,3 +849,20 @@ def eliminar_opcion_menu(categoria, valor):
         c.execute(adapt_query(
             "DELETE FROM opciones_menu WHERE categoria=? AND valor=?"),
             (categoria, valor))
+
+
+def get_config(clave):
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query("SELECT valor FROM configuracion WHERE clave=?"), (clave,))
+        row = c.fetchone()
+    return row[0] if row else None
+
+
+def set_config(clave, valor):
+    with conexion() as conn:
+        c = conn.cursor()
+        c.execute(adapt_query(
+            "INSERT INTO configuracion (clave, valor) VALUES (?,?) "
+            "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor"),
+            (clave, valor))
