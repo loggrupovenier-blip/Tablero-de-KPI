@@ -16,7 +16,7 @@ from db import (
     actualizar_accion, eliminar_accion, get_opciones_menu, agregar_opcion_menu,
     get_valores_anio, get_todos_valores, get_todos_periodos_activos, activo_en_rango,
     upsert_valores_masivo, agregar_elementos_masivo, get_acciones_por_celda,
-    eliminar_opcion_menu
+    eliminar_opcion_menu, get_config, set_config
 )
 from dates import obtener_estructura_periodos
 
@@ -393,6 +393,30 @@ def get_opciones_menu_route():
 def agregar_opcion_menu_route():
     data = request.json
     agregar_opcion_menu(data['categoria'], data['valor'])
+    return jsonify({'ok': True})
+
+
+CLAVES_CONFIG = {'fecha_ultimo_accidente'}
+
+
+@app.route('/api/config/<clave>', methods=['GET'])
+def leer_config(clave):
+    if clave not in CLAVES_CONFIG:
+        return jsonify({'error': 'Clave no válida'}), 404
+    return jsonify({'valor': get_config(clave)})
+
+
+@app.route('/api/config/<clave>', methods=['PUT'])
+def guardar_config(clave):
+    if clave not in CLAVES_CONFIG:
+        return jsonify({'error': 'Clave no válida'}), 404
+    valor = (request.json or {}).get('valor') or ''
+    if valor:
+        try:
+            datetime.strptime(valor, '%Y-%m-%d')
+        except ValueError:
+            return jsonify({'error': 'Fecha inválida (use AAAA-MM-DD)'}), 400
+    set_config(clave, valor)
     return jsonify({'ok': True})
 
 
