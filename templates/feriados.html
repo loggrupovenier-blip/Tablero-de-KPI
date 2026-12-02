@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Feriados</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 16px; background: #eef1f5; color: #2c3e50; }
+        .container { max-width: 900px; margin: auto; background: white; padding: 20px 24px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
+        h1 { margin: 0 0 14px 0; font-size: 26px; }
+        .btn { padding: 8px 16px; cursor: pointer; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; transition: filter .15s; }
+        .btn:hover { filter: brightness(1.1); }
+        .btn-volver { background: #95a5a6; color: white; }
+        .btn-agregar { background: #2ecc71; color: white; }
+        .btn-eliminar { background: #e74c3c; color: white; padding: 5px 10px; }
+        .nota { background: #eaf4fc; border-left: 4px solid #3498db; padding: 8px 12px; border-radius: 4px; font-size: 13px; margin: 12px 0; }
+        .barra { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 14px 0; padding: 12px; background: #f7f9fb; border: 1px solid #e3e8ee; border-radius: 8px; }
+        .barra .campo { display: flex; flex-direction: column; }
+        .barra .campo.grande { flex: 1; min-width: 220px; }
+        label { font-weight: bold; font-size: 13px; margin-bottom: 4px; }
+        input, select { padding: 7px 10px; border: 1px solid #c9d2dc; border-radius: 4px; font-family: inherit; font-size: 14px; }
+        input:focus, select:focus { outline: none; border-color: #3498db; box-shadow: 0 0 0 3px rgba(52,152,219,0.2); }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td { border-bottom: 1px solid #e6eaef; padding: 9px 10px; text-align: left; font-size: 14px; }
+        th { background: #2c3e50; color: white; }
+        tbody tr:nth-child(even) { background: #f8fafc; }
+        tbody tr:hover { background: #eaf3fc; }
+        .vacio { text-align: center; color: #95a5a6; padding: 24px; font-style: italic; }
+        #contador { font-size: 13px; color: #7f8c8d; margin-top: 6px; }
+        #mensaje { display: none; padding: 9px 12px; border-radius: 4px; margin-bottom: 10px; font-size: 13px; }
+        #mensaje.ok { display: block; background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        #mensaje.error { display: block; background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>📅 Feriados</h1>
+    <button class="btn btn-volver" id="volverBtn">← Volver al tablero</button>
+
+    <div class="nota">Los días cargados acá se ocultan del tablero (columna de la reunión diaria) y no se tienen en cuenta en los cálculos semanales y mensuales.</div>
+
+    <div id="mensaje"></div>
+
+    <form id="feriadoForm" class="barra">
+        <div class="campo">
+            <label for="yearSelect">Año</label>
+            <select id="yearSelect"></select>
+        </div>
+        <div class="campo">
+            <label for="fecha">Fecha *</label>
+            <input type="date" id="fecha" required>
+        </div>
+        <div class="campo grande">
+            <label for="descripcion">Descripción</label>
+            <input type="text" id="descripcion" placeholder="Ej.: Día de la Independencia">
+        </div>
+        <button type="submit" class="btn btn-agregar">+ Agregar feriado</button>
+    </form>
+
+    <table>
+        <thead><tr><th style="width:150px;">Fecha</th><th style="width:130px;">Día</th><th>Descripción</th><th style="width:110px;">Acción</th></tr></thead>
+        <tbody id="cuerpo"></tbody>
+    </table>
+    <div id="contador"></div>
+</div>
+
+<script>
+    const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    const yearSelect = document.getElementById('yearSelect');
+    const fechaInput = document.getElementById('fecha');
+    let feriados = [];
+
+    function mostrarMensaje(tipo, texto) {
+        const m = document.getElementById('mensaje');
+        m.className = tipo;
+        m.textContent = texto;
+        clearTimeout(mostrarMensaje.t);
+        mostrarMensaje.t = setTimeout(() => { m.className = ''; m.textContent = ''; }, 5000);
+    }
+
+    function iniciarAnios() {
+        const actual = new Date().getFullYear();
+        for (let a = actual - 2; a <= actual + 2; a++) {
+            const o = document.createElement('option');
+            o.value = a; o.textContent = a;
+            if (a === actual) o.selected = true;
+            yearSelect.appendChild(o);
+        }
+        ajustarRangoFecha();
+    }
+
+    function ajustarRangoFecha() {
+        const a = yearSelect.value;
+        fechaInput.min = `${a}-01-01`;
+        fechaInput.max = `${a}-12-31`;
+        fechaInput.value = '';
+    }
+
+    function nombreDia(fecha) {
+        return DIAS[new Date(fecha + 'T12:00:00').getDay()];
+    }
+
+    function formatearFecha(fecha) {
+        const [y, m, d] = fecha.split('-');
+        return `${d}/${m}/${y}`;
+    }
+
+    function dibujar() {
+        const tbody = document.getElementById('cuerpo');
+        tbody.innerHTML = '';
+        if (feriados.length === 0) {
+            const tr = tbody.insertRow();
+            const td = tr.insertCell(0);
+            td.colSpan = 4; td.className = 'vacio';
+            td.textContent = 'No hay feriados cargados para este año';
+        }
+        for (const f of feriados) {
+            const tr = tbody.insertRow();
+            tr.insertCell(0).textContent = formatearFecha(f.fecha);
+            tr.insertCell(1).textContent = nombreDia(f.fecha);
+            tr.insertCell(2).textContent = f.descripcion || '—';
+            const btn = document.createElement('button');
+            btn.className = 'btn btn-eliminar';
+            btn.textContent = '🗑️ Eliminar';
+            btn.onclick = () => eliminar(f);
+            tr.insertCell(3).appendChild(btn);
+        }
+        document.getElementById('contador').textContent = `${feriados.length} feriado(s) en ${yearSelect.value}`;
+    }
+
+    async function cargar() {
+        try {
+            const resp = await fetch(`/api/feriados?year=${yearSelect.value}`);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            feriados = await resp.json();
+            dibujar();
+        } catch (e) {
+            mostrarMensaje('error', 'No se pudieron cargar los feriados: ' + e.message);
+        }
+    }
+
+    async function agregar(ev) {
+        ev.preventDefault();
+        const fecha = fechaInput.value;
+        if (!fecha) { mostrarMensaje('error', 'Ingresá una fecha'); return; }
+        const existia = feriados.some(f => f.fecha === fecha);
+        try {
+            const resp = await fetch('/api/feriados', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ fecha, descripcion: document.getElementById('descripcion').value.trim() })
+            });
+            if (!resp.ok) { const err = await resp.json(); throw new Error(err.error || `HTTP ${resp.status}`); }
+            document.getElementById('descripcion').value = '';
+            fechaInput.value = '';
+            mostrarMensaje('ok', existia ? 'Esa fecha ya estaba cargada: se actualizó la descripción' : 'Feriado agregado');
+            await cargar();
+        } catch (e) {
+            mostrarMensaje('error', 'Error al agregar: ' + e.message);
+        }
+    }
+
+    async function eliminar(f) {
+        if (!confirm(`¿Eliminar el feriado del ${formatearFecha(f.fecha)}${f.descripcion ? ' (' + f.descripcion + ')' : ''}?\nEse día volverá a mostrarse en el tablero.`)) return;
+        try {
+            const resp = await fetch(`/api/feriados/${f.fecha}`, { method: 'DELETE' });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            mostrarMensaje('ok', 'Feriado eliminado');
+            await cargar();
+        } catch (e) {
+            mostrarMensaje('error', 'Error al eliminar: ' + e.message);
+        }
+    }
+
+    document.getElementById('volverBtn').onclick = () => { window.location.href = '/'; };
+    document.getElementById('feriadoForm').addEventListener('submit', agregar);
+    yearSelect.addEventListener('change', () => { ajustarRangoFecha(); cargar(); });
+
+    iniciarAnios();
+    cargar();
+</script>
+</body>
+</html>
