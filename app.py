@@ -16,7 +16,8 @@ from db import (
     actualizar_accion, eliminar_accion, get_opciones_menu, agregar_opcion_menu,
     get_valores_anio, get_todos_valores, get_todos_periodos_activos, activo_en_rango,
     upsert_valores_masivo, agregar_elementos_masivo, get_acciones_por_celda,
-    eliminar_opcion_menu, get_config, set_config
+    eliminar_opcion_menu, get_config, set_config,
+    get_feriados, get_feriados_set, agregar_feriado, eliminar_feriado, get_celdas_con_nota
 )
 from dates import obtener_estructura_periodos
 
@@ -111,6 +112,35 @@ def maestro():
     return render_template('maestro.html')
 
 
+@app.route('/feriados')
+def feriados_pagina():
+    return render_template('feriados.html')
+
+
+@app.route('/api/feriados', methods=['GET'])
+def listar_feriados():
+    year = request.args.get('year', type=int)
+    return jsonify(get_feriados(year))
+
+
+@app.route('/api/feriados', methods=['POST'])
+def crear_feriado():
+    data = request.json or {}
+    fecha = (data.get('fecha') or '').strip()
+    try:
+        datetime.strptime(fecha, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({'error': 'Fecha inválida (use AAAA-MM-DD)'}), 400
+    agregar_feriado(fecha, (data.get('descripcion') or '').strip())
+    return jsonify({'ok': True})
+
+
+@app.route('/api/feriados/<fecha>', methods=['DELETE'])
+def borrar_feriado(fecha):
+    eliminar_feriado(fecha)
+    return jsonify({'ok': True})
+
+
 @app.route('/accion_log')
 def accion_log():
     return render_template('accion_log.html')
@@ -121,7 +151,8 @@ def api_tablero():
     try:
         year = int(request.args.get('year', datetime.now().year))
         tipo_reunion = request.args.get('tipo', 'diaria')
-        periodos, meses_unicos = obtener_estructura_periodos(year, tipo_reunion)
+        feriados = get_feriados_set(year)
+        periodos, meses_unicos = obtener_estructura_periodos(year, tipo_reunion, feriados)
 
         periodos_json = []
         claves = []        # fecha_inicio 'YYYY-MM-DD' de cada período
@@ -214,6 +245,7 @@ def api_tablero():
             'valoresReal': valores_real,
             'valoresGatillo': valores_gatillo,
             'mesesUnicos': meses_unicos,
+            'celdasConNota': get_celdas_con_nota(year),
             'yearActual': datetime.now().year,
             'mesActual': datetime.now().month
         })
