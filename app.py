@@ -1,6 +1,7 @@
 import os
 import io
 import re
+import json
 from datetime import datetime, date, time as dtime, timedelta
 from flask import Flask, render_template, request, jsonify, send_file
 import openpyxl
@@ -110,6 +111,38 @@ def index():
 @app.route('/maestro')
 def maestro():
     return render_template('maestro.html')
+
+
+@app.route('/api/ultimo_accidente', methods=['GET'])
+def leer_ultimo_accidente():
+    crudo = get_config('ultimo_accidente')
+    try:
+        return jsonify(json.loads(crudo) if crudo else {})
+    except ValueError:
+        return jsonify({})
+
+
+@app.route('/api/ultimo_accidente', methods=['PUT'])
+def guardar_ultimo_accidente():
+    data = request.json or {}
+    fecha = (data.get('fecha') or '').strip()
+    operario = (data.get('operario') or '').strip()
+    resumen = (data.get('resumen') or '').strip()
+    link = (data.get('link') or '').strip()
+    if not (fecha and operario and resumen and link):
+        return jsonify({'error': 'Todos los campos son obligatorios'}), 400
+    try:
+        datetime.strptime(fecha, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({'error': 'Fecha inválida (use AAAA-MM-DD)'}), 400
+    if not re.match(r'^https?://\S+$', link, re.IGNORECASE) or len(link) > 2000:
+        return jsonify({'error': 'El link debe comenzar con http:// o https://'}), 400
+    if len(operario) > 200 or len(resumen) > 5000:
+        return jsonify({'error': 'Texto demasiado largo'}), 400
+    set_config('ultimo_accidente', json.dumps(
+        {'fecha': fecha, 'operario': operario, 'resumen': resumen, 'link': link}))
+    set_config('fecha_ultimo_accidente', fecha)   # el contador de "Días" usa la misma fecha
+    return jsonify({'ok': True})
 
 
 @app.route('/feriados')
