@@ -84,6 +84,8 @@
         .top-bar .center-section .fecha-item input::-webkit-calendar-picker-indicator { filter: invert(1); cursor: pointer; }
         .top-bar .center-section .btn-actualizar { background: #ffd700; color: #1a2a3a; border: none; padding: 3px 12px; border-radius: 3px; font-weight: bold; cursor: pointer; font-size: 0.75rem; transition: 0.2s; white-space: nowrap; }
         .top-bar .center-section .btn-actualizar:hover { background: #ffed4a; }
+        .top-bar .center-section .btn-ultimo-accidente { background: #e74c3c; color: white; border: none; padding: 4px 12px; border-radius: 3px; font-weight: bold; cursor: pointer; font-size: 0.75rem; transition: 0.2s; white-space: nowrap; }
+        .top-bar .center-section .btn-ultimo-accidente:hover { background: #c0392b; }
         .top-bar .right-section { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
         .top-bar .right-section #estado { font-size: 0.85rem; color: #6bcb77; font-weight: 500; white-space: nowrap; }
         .top-bar .right-section .btn-ayuda { background: #3498db; color: white; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -125,6 +127,7 @@
             <button class="btn-ayuda" id="btnAyudaTitulo" title="Ayuda">?</button>
         </div>
         <div class="center-section">
+            <button class="btn-ultimo-accidente" id="btnUltimoAccidente">🚑 Último accidente</button>
             <div class="dias-item">
                 <span class="icono">🛡️</span>
                 <span class="label">Días:</span>
@@ -209,6 +212,34 @@
                 <button class="btn btn-guardar" id="guardarComentarioBtn" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#27ae60; color:white;">Guardar</button>
             </div>
         </div>
+    </div>
+</div>
+
+<div id="modalUltimoAccidente" class="modal" style="display:none; position:fixed; z-index:2000; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5); backdrop-filter:blur(2px); overflow:auto;">
+    <div class="modal-contenido" style="background:#fefefe; margin:5% auto; padding:20px; border-radius:12px; width:90%; max-width:520px; box-shadow:0 4px 20px rgba(0,0,0,0.3); font-family:'Segoe UI',sans-serif; position:relative;">
+        <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #e74c3c; padding-bottom:8px; margin-bottom:15px;">
+            <h3 style="margin:0; color:#2c3e50;">🚑 Último accidente</h3>
+            <span class="close-modal" id="closeUltimoAccidenteBtn" style="font-size:28px; font-weight:bold; cursor:pointer; color:#aaa;">&times;</span>
+        </div>
+        <form id="ultimoAccidenteForm">
+            <label for="uaFecha" style="font-weight:bold;">Fecha <span style="color:red;">*</span></label>
+            <input type="date" id="uaFecha" required style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; font-family:inherit; margin:4px 0 12px; box-sizing:border-box;">
+
+            <label for="uaOperario" style="font-weight:bold;">Operario <span style="color:red;">*</span></label>
+            <input type="text" id="uaOperario" required maxlength="200" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; font-family:inherit; margin:4px 0 12px; box-sizing:border-box;">
+
+            <label for="uaResumen" style="font-weight:bold;">Resumen del Accidente <span style="color:red;">*</span></label>
+            <textarea id="uaResumen" rows="5" required maxlength="5000" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; font-family:inherit; margin:4px 0 12px; box-sizing:border-box;"></textarea>
+
+            <label for="uaLink" style="font-weight:bold;">Link <span style="color:red;">*</span></label>
+            <a id="uaLinkAbrir" href="#" target="_blank" rel="noopener noreferrer" style="display:none; margin-left:8px; font-size:13px; color:#2980b9;">Abrir link ↗</a>
+            <input type="url" id="uaLink" required placeholder="https://..." pattern="https?://\S+" title="Debe comenzar con http:// o https://" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; font-family:inherit; margin:4px 0 12px; box-sizing:border-box;">
+
+            <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:10px;">
+                <button type="button" id="cancelarUltimoAccidenteBtn" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#95a5a6; color:white;">Cancelar</button>
+                <button type="submit" id="guardarUltimoAccidenteBtn" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#27ae60; color:white;">Guardar</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -298,7 +329,7 @@
         const valorElement = document.getElementById('diasAccidenteValor');
         if (!fecha) { valorElement.textContent = '--'; return; }
         const dias = calcularDiasAccidente(fecha);
-        valorElement.textContent = (dias === null) ? '--' : dias;
+        valorElement.textContent = (dias === null) ? '--' : conMiles(dias, 0);
     }
 
     let guardandoFechaAccidente = 0;
@@ -373,6 +404,73 @@
     sincronizarFechaAccidente();
     setInterval(() => { if (!document.hidden) sincronizarFechaAccidente(); }, 30000);
     window.addEventListener('focus', sincronizarFechaAccidente);
+
+    // ── Último accidente (ficha con fecha, operario, resumen y link) ─────────
+    function actualizarEnlaceAccidente() {
+        const link = document.getElementById('uaLink').value.trim();
+        const a = document.getElementById('uaLinkAbrir');
+        if (/^https?:\/\/\S+$/i.test(link)) { a.href = link; a.style.display = 'inline'; }
+        else { a.style.display = 'none'; a.removeAttribute('href'); }
+    }
+
+    async function abrirModalUltimoAccidente() {
+        document.getElementById('ultimoAccidenteForm').reset();
+        let datos = {};
+        try {
+            const resp = await fetch('/api/ultimo_accidente');
+            if (resp.ok) datos = await resp.json();
+        } catch (e) { console.error(e); }
+        document.getElementById('uaFecha').value = datos.fecha || document.getElementById('fechaAccidenteInput').value || '';
+        document.getElementById('uaOperario').value = datos.operario || '';
+        document.getElementById('uaResumen').value = datos.resumen || '';
+        document.getElementById('uaLink').value = datos.link || '';
+        actualizarEnlaceAccidente();
+        document.getElementById('modalUltimoAccidente').style.display = 'block';
+    }
+
+    function cerrarModalUltimoAccidente() { document.getElementById('modalUltimoAccidente').style.display = 'none'; }
+
+    document.getElementById('btnUltimoAccidente').addEventListener('click', abrirModalUltimoAccidente);
+    document.getElementById('closeUltimoAccidenteBtn').onclick = cerrarModalUltimoAccidente;
+    document.getElementById('cancelarUltimoAccidenteBtn').onclick = cerrarModalUltimoAccidente;
+    document.getElementById('uaLink').addEventListener('input', actualizarEnlaceAccidente);
+
+    document.getElementById('ultimoAccidenteForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const datos = {
+            fecha: document.getElementById('uaFecha').value,
+            operario: document.getElementById('uaOperario').value.trim(),
+            resumen: document.getElementById('uaResumen').value.trim(),
+            link: document.getElementById('uaLink').value.trim()
+        };
+        if (!datos.fecha || !datos.operario || !datos.resumen || !datos.link) {
+            alert('Todos los campos son obligatorios');
+            return;
+        }
+        if (!/^https?:\/\/\S+$/i.test(datos.link)) {
+            alert('El link debe comenzar con http:// o https://');
+            return;
+        }
+        const btn = document.getElementById('guardarUltimoAccidenteBtn');
+        btn.disabled = true;
+        try {
+            const resp = await fetch('/api/ultimo_accidente', {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(datos)
+            });
+            if (!resp.ok) { const err = await resp.json().catch(() => ({})); throw new Error(err.error || `HTTP ${resp.status}`); }
+            // El contador de "Días" usa la fecha del último accidente
+            document.getElementById('fechaAccidenteInput').value = datos.fecha;
+            mostrarDiasAccidente(datos.fecha);
+            try { localStorage.setItem('fechaUltimoAccidente', datos.fecha); } catch (err) {}
+            cerrarModalUltimoAccidente();
+        } catch (err) {
+            alert('No se pudo guardar el último accidente: ' + err.message);
+        } finally {
+            btn.disabled = false;
+        }
+    });
 
     // ── Columnas / cabecera fijas ────────────────────────────────────────────
     // Los anchos solo cambian al renderizar, filtrar meses o redimensionar la ventana
@@ -511,6 +609,31 @@
         return currentData.periodos.map(p => todo || filtroMesesActivos.has(p.clase_mes));
     }
 
+    // Acepta "1,234.5", "1.234,5", "1234,5", "1.234.567", etc. y devuelve un texto que parseFloat entiende
+    function limpiarNumero(txt) {
+        let t = String(txt).replace(/\s/g, '');
+        if (t.includes(',') && t.includes('.')) {
+            if (t.lastIndexOf(',') > t.lastIndexOf('.')) t = t.replace(/\./g, '').replace(',', '.');   // 1.234,5
+            else t = t.replace(/,/g, '');                                                              // 1,234.5
+        } else if (t.includes(',')) {
+            const partes = t.split(',');
+            if (partes.length === 2 && partes[1].length !== 3) t = partes[0] + '.' + partes[1];        // 12,5 -> coma decimal
+            else t = t.replace(/,/g, '');                                                              // 1,234 -> miles
+        } else if ((t.match(/\./g) || []).length > 1) {
+            t = t.replace(/\./g, '');                                                                  // 1.234.567 -> miles
+        }
+        return t;
+    }
+
+    // Número con separador de miles (coma) y decimales con punto: 1,234,567.89
+    function conMiles(num, decimales) {
+        const s = Math.abs(num).toFixed(decimales);
+        const neg = num < 0 && Number(s) !== 0;
+        const partes = s.split('.');
+        const ent = partes[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        return (neg ? '-' : '') + ent + (partes[1] !== undefined ? '.' + partes[1] : '');
+    }
+
     function parsearValor(txt, unidad) {
         if (txt === '' || txt === null || txt === undefined) return null;
         txt = String(txt).trim();
@@ -527,11 +650,11 @@
                 num = parseFloat(txt);
             }
         } else if (unidad === '%') {
-            num = parseFloat(txt.replace('%','')) / 100;
+            num = parseFloat(limpiarNumero(txt.replace('%',''))) / 100;
         } else if (unidad === '$') {
-            num = parseFloat(txt.replace('$','').replace(',',''));
+            num = parseFloat(limpiarNumero(txt.replace('$','')));
         } else {
-            num = parseFloat(txt);
+            num = parseFloat(limpiarNumero(txt));
         }
         return isNaN(num) ? null : num;
     }
@@ -550,10 +673,10 @@
         }
         const num = parseFloat(valor);
         if (isNaN(num)) return '';
-        if (unidad === '#') return Math.round(num).toString();
-        if (unidad === '0.00') return num.toFixed(2);
-        if (unidad === '%') return (num * 100).toFixed(2) + '%';
-        if (unidad === '$') return '$' + Math.round(num).toString();
+        if (unidad === '#') return conMiles(Math.round(num), 0);
+        if (unidad === '0.00') return conMiles(num, 2);
+        if (unidad === '%') return conMiles(num * 100, 2) + '%';
+        if (unidad === '$') return '$' + conMiles(Math.round(num), 0);
         return num.toString();
     }
 
