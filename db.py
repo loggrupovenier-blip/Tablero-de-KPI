@@ -140,7 +140,7 @@ def _preparar_valores(c):
 
 def _migrar_acciones(c):
     """Agrega a 'acciones' las columnas que vinculan el plan con la celda del tablero (kpi, fecha, tipo)."""
-    nuevas = [('kpi_id', 'INTEGER'), ('kpi_fecha', 'TEXT'), ('kpi_tipo', 'TEXT')]
+    nuevas = [('kpi_id', 'INTEGER'), ('kpi_fecha', 'TEXT'), ('kpi_tipo', 'TEXT'), ('fecha_fin', 'TEXT')]
     if USE_PG:
         for nombre, tipo in nuevas:
             c.execute(f"ALTER TABLE acciones ADD COLUMN IF NOT EXISTS {nombre} {tipo}")
@@ -740,7 +740,7 @@ def get_acciones():
         c = conn.cursor()
         c.execute("SELECT a.id, a.fecha, a.accion, a.descripcion, a.reunion, a.tema, a.pilar_dpo, a.responsable, "
                   "a.estado, a.prioridad, a.fecha_creacion, a.fecha_modificacion, "
-                  "a.kpi_id, a.kpi_fecha, a.kpi_tipo, m.codigo "
+                  "a.kpi_id, a.kpi_fecha, a.kpi_tipo, m.codigo, a.fecha_fin "
                   "FROM acciones a LEFT JOIN maestro_kpi m ON m.id = a.kpi_id "
                   "ORDER BY a.fecha DESC, a.fecha_creacion DESC")
         rows = c.fetchall()
@@ -760,7 +760,8 @@ def get_acciones():
         'kpi_id': r[12],
         'kpi_fecha': r[13],
         'kpi_tipo': r[14],
-        'kpi_codigo': r[15]
+        'kpi_codigo': r[15],
+        'fecha_fin': r[16]
     } for r in rows]
 
 
@@ -785,13 +786,14 @@ def crear_accion(data):
         c = conn.cursor()
         sql = '''INSERT INTO acciones
             (fecha, accion, descripcion, reunion, tema, pilar_dpo, responsable, estado, prioridad, fecha_creacion, fecha_modificacion,
-             kpi_id, kpi_fecha, kpi_tipo)
-            VALUES (''' + ph(14) + ')'
+             kpi_id, kpi_fecha, kpi_tipo, fecha_fin)
+            VALUES (''' + ph(15) + ')'
         params = (data['fecha'], data['accion'], data['descripcion'], data['reunion'],
                   data['tema'], data['pilar_dpo'], data['responsable'], data['estado'],
                   data['prioridad'], ahora, ahora,
                   (int(data['kpi_id']) if data.get('kpi_id') not in (None, '') else None),
-                  data.get('kpi_fecha') or None, data.get('kpi_tipo') or None)
+                  data.get('kpi_fecha') or None, data.get('kpi_tipo') or None,
+                  data.get('fecha_fin') or None)
         if USE_PG:
             c.execute(sql + " RETURNING id", params)
             new_id = c.fetchone()[0]
@@ -807,11 +809,11 @@ def actualizar_accion(accion_id, data):
         c = conn.cursor()
         c.execute(adapt_query('''UPDATE acciones SET
             fecha=?, accion=?, descripcion=?, reunion=?, tema=?, pilar_dpo=?,
-            responsable=?, estado=?, prioridad=?, fecha_modificacion=?
+            responsable=?, estado=?, prioridad=?, fecha_fin=?, fecha_modificacion=?
             WHERE id=?'''),
             (data['fecha'], data['accion'], data['descripcion'], data['reunion'],
              data['tema'], data['pilar_dpo'], data['responsable'], data['estado'],
-             data['prioridad'], ahora, accion_id))
+             data['prioridad'], data.get('fecha_fin') or None, ahora, accion_id))
 
 
 def eliminar_accion(accion_id):
