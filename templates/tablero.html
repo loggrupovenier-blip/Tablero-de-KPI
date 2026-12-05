@@ -86,6 +86,8 @@
         .top-bar .center-section .btn-actualizar:hover { background: #ffed4a; }
         .top-bar .center-section .btn-ultimo-accidente { background: #e74c3c; color: white; border: none; padding: 4px 12px; border-radius: 3px; font-weight: bold; cursor: pointer; font-size: 0.75rem; transition: 0.2s; white-space: nowrap; }
         .top-bar .center-section .btn-ultimo-accidente:hover { background: #c0392b; }
+        .top-bar .center-section .btn-minuto-seguridad { background: #27ae60; color: white; border: none; padding: 4px 12px; border-radius: 3px; font-weight: bold; cursor: pointer; font-size: 0.75rem; transition: 0.2s; white-space: nowrap; }
+        .top-bar .center-section .btn-minuto-seguridad:hover { background: #1e8449; }
         .top-bar .right-section { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
         .top-bar .right-section #estado { font-size: 0.85rem; color: #6bcb77; font-weight: 500; white-space: nowrap; }
         .top-bar .right-section .btn-ayuda { background: #3498db; color: white; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -127,6 +129,7 @@
             <button class="btn-ayuda" id="btnAyudaTitulo" title="Ayuda">?</button>
         </div>
         <div class="center-section">
+            <button class="btn-minuto-seguridad" id="btnMinutoSeguridad">⏱️ Minuto de Seguridad</button>
             <button class="btn-ultimo-accidente" id="btnUltimoAccidente">🚑 Último accidente</button>
             <div class="dias-item">
                 <span class="icono">🛡️</span>
@@ -212,6 +215,24 @@
                 <button class="btn btn-guardar" id="guardarComentarioBtn" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#27ae60; color:white;">Guardar</button>
             </div>
         </div>
+    </div>
+</div>
+
+<div id="modalMinutoSeguridad" class="modal" style="display:none; position:fixed; z-index:2000; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5); backdrop-filter:blur(2px); overflow:auto;">
+    <div class="modal-contenido" style="background:#fefefe; margin:5% auto; padding:20px; border-radius:12px; width:90%; max-width:520px; box-shadow:0 4px 20px rgba(0,0,0,0.3); font-family:'Segoe UI',sans-serif; position:relative;">
+        <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #27ae60; padding-bottom:8px; margin-bottom:15px;">
+            <h3 style="margin:0; color:#2c3e50;">⏱️ Minuto de Seguridad</h3>
+            <span class="close-modal" id="closeMinutoSeguridadBtn" style="font-size:28px; font-weight:bold; cursor:pointer; color:#aaa;">&times;</span>
+        </div>
+        <form id="minutoSeguridadForm">
+            <label for="msLink" style="font-weight:bold;">Link <span style="color:red;">*</span></label>
+            <a id="msLinkAbrir" href="#" target="_blank" rel="noopener noreferrer" style="display:none; margin-left:8px; font-size:13px; color:#2980b9;">Abrir link ↗</a>
+            <input type="url" id="msLink" required placeholder="https://..." pattern="https?://\S+" title="Debe comenzar con http:// o https://" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; font-family:inherit; margin:4px 0 12px; box-sizing:border-box;">
+            <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:10px;">
+                <button type="button" id="cancelarMinutoSeguridadBtn" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#95a5a6; color:white;">Cancelar</button>
+                <button type="submit" id="guardarMinutoSeguridadBtn" style="padding:8px 16px; margin:4px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; background:#27ae60; color:white;">Guardar</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -404,6 +425,55 @@
     sincronizarFechaAccidente();
     setInterval(() => { if (!document.hidden) sincronizarFechaAccidente(); }, 30000);
     window.addEventListener('focus', sincronizarFechaAccidente);
+
+    // ── Minuto de Seguridad (link) ───────────────────────────────────────────
+    function actualizarEnlaceMinuto() {
+        const link = document.getElementById('msLink').value.trim();
+        const a = document.getElementById('msLinkAbrir');
+        if (/^https?:\/\/\S+$/i.test(link)) { a.href = link; a.style.display = 'inline'; }
+        else { a.style.display = 'none'; a.removeAttribute('href'); }
+    }
+
+    async function abrirModalMinutoSeguridad() {
+        document.getElementById('minutoSeguridadForm').reset();
+        let datos = {};
+        try {
+            const resp = await fetch('/api/minuto_seguridad');
+            if (resp.ok) datos = await resp.json();
+        } catch (e) { console.error(e); }
+        document.getElementById('msLink').value = datos.link || '';
+        actualizarEnlaceMinuto();
+        document.getElementById('modalMinutoSeguridad').style.display = 'block';
+    }
+
+    function cerrarModalMinutoSeguridad() { document.getElementById('modalMinutoSeguridad').style.display = 'none'; }
+
+    document.getElementById('btnMinutoSeguridad').addEventListener('click', abrirModalMinutoSeguridad);
+    document.getElementById('closeMinutoSeguridadBtn').onclick = cerrarModalMinutoSeguridad;
+    document.getElementById('cancelarMinutoSeguridadBtn').onclick = cerrarModalMinutoSeguridad;
+    document.getElementById('msLink').addEventListener('input', actualizarEnlaceMinuto);
+
+    document.getElementById('minutoSeguridadForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const link = document.getElementById('msLink').value.trim();
+        if (!link) { alert('El link es obligatorio'); return; }
+        if (!/^https?:\/\/\S+$/i.test(link)) { alert('El link debe comenzar con http:// o https://'); return; }
+        const btn = document.getElementById('guardarMinutoSeguridadBtn');
+        btn.disabled = true;
+        try {
+            const resp = await fetch('/api/minuto_seguridad', {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ link })
+            });
+            if (!resp.ok) { const err = await resp.json().catch(() => ({})); throw new Error(err.error || `HTTP ${resp.status}`); }
+            cerrarModalMinutoSeguridad();
+        } catch (err) {
+            alert('No se pudo guardar el Minuto de Seguridad: ' + err.message);
+        } finally {
+            btn.disabled = false;
+        }
+    });
 
     // ── Último accidente (ficha con fecha, operario, resumen y link) ─────────
     function actualizarEnlaceAccidente() {
