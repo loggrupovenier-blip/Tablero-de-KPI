@@ -209,20 +209,34 @@
         document.getElementById('accionForm').reset();
     }
 
+    // Selecciona un valor en un desplegable; si ya no figura entre las opciones (ej.: se eliminó del menú), lo agrega para no perderlo
+    function asignarSelect(id, valor) {
+        const sel = document.getElementById(id);
+        valor = valor || '';
+        if (valor && !Array.from(sel.options).some(o => o.value === valor)) {
+            const opt = document.createElement('option');
+            opt.value = valor;
+            opt.textContent = valor;
+            sel.appendChild(opt);
+        }
+        sel.value = valor;
+    }
+
     function abrirModal(accion = null) {
         document.getElementById('modalForm').style.display = 'block';
+        cargarOpcionesEnSelects();   // las opciones tienen que existir ANTES de asignar los valores guardados
         if (accion) {
             document.getElementById('modalTitulo').textContent = 'Editar Acción';
             document.getElementById('accionId').value = accion.id;
             document.getElementById('fecha').value = accion.fecha || '';
             document.getElementById('accion').value = accion.accion || '';
             document.getElementById('descripcion').value = accion.descripcion || '';
-            document.getElementById('reunion').value = accion.reunion || '';
-            document.getElementById('tema').value = accion.tema || '';
-            document.getElementById('pilar_dpo').value = accion.pilar_dpo || '';
-            document.getElementById('responsable').value = accion.responsable || '';
-            document.getElementById('estado').value = accion.estado || '';
-            document.getElementById('prioridad').value = accion.prioridad || '';
+            asignarSelect('reunion', accion.reunion);
+            asignarSelect('tema', accion.tema);
+            asignarSelect('pilar_dpo', accion.pilar_dpo);
+            asignarSelect('responsable', accion.responsable);
+            asignarSelect('estado', accion.estado);
+            asignarSelect('prioridad', accion.prioridad);
             document.getElementById('fechaFin').value = accion.fecha_fin || '';
             editandoId = accion.id;
             setVinculo(accion.kpi_id, accion.kpi_fecha, accion.kpi_tipo, accion.kpi_codigo);
@@ -235,7 +249,6 @@
             document.getElementById('fecha').value = hoy;
             setVinculo('', '', '', '');
         }
-        cargarOpcionesEnSelects();
     }
 
     async function cargarOpcionesMenu() {
@@ -261,6 +274,12 @@
                     opt.textContent = val;
                     sel.appendChild(opt);
                 }
+            }
+            if (valorActual && !Array.from(sel.options).some(o => o.value === valorActual)) {
+                const opt = document.createElement('option');
+                opt.value = valorActual;
+                opt.textContent = valorActual;
+                sel.appendChild(opt);
             }
             sel.value = valorActual;
         }
@@ -303,9 +322,9 @@
                 body: JSON.stringify({categoria, valor})
             });
             if (!resp.ok) throw new Error(`Error ${resp.status}`);
+            sel.value = '';
             await cargarOpcionesMenu();
             cargarOpcionesEnSelects();
-            sel.value = '';
         } catch(e) {
             alert('Error al eliminar opción: ' + e.message);
         }
