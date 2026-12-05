@@ -71,6 +71,7 @@
                     <th>Responsable</th>
                     <th>Estado</th>
                     <th>Prioridad</th>
+                    <th>Fecha Fin</th>
                     <th>Fecha Creación</th>
                     <th>Fecha Modif.</th>
                     <th>KPI asociado</th>
@@ -166,6 +167,10 @@
                         <button type="button" class="btn-opcion btn-opcion-del" onclick="eliminarOpcion('prioridad')" title="Eliminar la opción seleccionada en el desplegable">🗑</button>
                     </div>
                 </div>
+                <div class="form-group">
+                    <label>Fecha Fin</label>
+                    <input type="date" id="fechaFin">
+                </div>
             </div>
             <div class="form-actions">
                 <button type="button" class="btn btn-cancelar" onclick="cerrarModal()">Cancelar</button>
@@ -218,6 +223,7 @@
             document.getElementById('responsable').value = accion.responsable || '';
             document.getElementById('estado').value = accion.estado || '';
             document.getElementById('prioridad').value = accion.prioridad || '';
+            document.getElementById('fechaFin').value = accion.fecha_fin || '';
             editandoId = accion.id;
             setVinculo(accion.kpi_id, accion.kpi_fecha, accion.kpi_tipo, accion.kpi_codigo);
         } else {
@@ -334,11 +340,12 @@
                 row.insertCell(6).textContent = a.responsable || '';
                 row.insertCell(7).innerHTML = `<span class="tag tag-estado">${a.estado || ''}</span>`;
                 row.insertCell(8).innerHTML = `<span class="tag tag-prioridad">${a.prioridad || ''}</span>`;
-                row.insertCell(9).textContent = a.fecha_creacion ? a.fecha_creacion.replace('T', ' ').slice(0, 19) : '';
-                row.insertCell(10).textContent = a.fecha_modificacion ? a.fecha_modificacion.replace('T', ' ').slice(0, 19) : '';
-                row.insertCell(11).textContent = a.kpi_id ? `${a.kpi_codigo || a.kpi_id} · ${etiquetaTipo(a.kpi_tipo)} · ${a.kpi_fecha || ''}` : '';
+                row.insertCell(9).textContent = a.fecha_fin || '';
+                row.insertCell(10).textContent = a.fecha_creacion ? a.fecha_creacion.replace('T', ' ').slice(0, 19) : '';
+                row.insertCell(11).textContent = a.fecha_modificacion ? a.fecha_modificacion.replace('T', ' ').slice(0, 19) : '';
+                row.insertCell(12).textContent = a.kpi_id ? `${a.kpi_codigo || a.kpi_id} · ${etiquetaTipo(a.kpi_tipo)} · ${a.kpi_fecha || ''}` : '';
                 row.setAttribute('data-accion-id', a.id);
-                const cellAcc = row.insertCell(12);
+                const cellAcc = row.insertCell(13);
                 const btnEditar = document.createElement('button');
                 btnEditar.textContent = '✏️';
                 btnEditar.className = 'btn btn-editar';
@@ -377,6 +384,7 @@
             responsable: document.getElementById('responsable').value,
             estado: document.getElementById('estado').value,
             prioridad: document.getElementById('prioridad').value,
+            fecha_fin: document.getElementById('fechaFin').value,
             kpi_id: document.getElementById('vinculoKpiId').value,
             kpi_fecha: document.getElementById('vinculoKpiFecha').value,
             kpi_tipo: document.getElementById('vinculoKpiTipo').value
@@ -412,7 +420,7 @@
     const VALOR_COLUMNA = [
         a => a.fecha || '', a => a.accion || '', a => a.descripcion || '', a => a.reunion || '',
         a => a.tema || '', a => a.pilar_dpo || '', a => a.responsable || '', a => a.estado || '',
-        a => a.prioridad || '', a => fmtFechaHora(a.fecha_creacion), a => fmtFechaHora(a.fecha_modificacion), kpiTexto
+        a => a.prioridad || '', a => a.fecha_fin || '', a => fmtFechaHora(a.fecha_creacion), a => fmtFechaHora(a.fecha_modificacion), kpiTexto
     ];
     const filtros = {};            // { indiceColumna: Set(valores permitidos) }
     let menuFiltro = null, colMenu = null;
