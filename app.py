@@ -145,6 +145,26 @@ def guardar_ultimo_accidente():
     return jsonify({'ok': True})
 
 
+@app.route('/api/minuto_seguridad', methods=['GET'])
+def leer_minuto_seguridad():
+    crudo = get_config('minuto_seguridad')
+    try:
+        return jsonify(json.loads(crudo) if crudo else {})
+    except ValueError:
+        return jsonify({})
+
+
+@app.route('/api/minuto_seguridad', methods=['PUT'])
+def guardar_minuto_seguridad():
+    link = ((request.json or {}).get('link') or '').strip()
+    if not link:
+        return jsonify({'error': 'El link es obligatorio'}), 400
+    if not re.match(r'^https?://\S+$', link, re.IGNORECASE) or len(link) > 2000:
+        return jsonify({'error': 'El link debe comenzar con http:// o https://'}), 400
+    set_config('minuto_seguridad', json.dumps({'link': link}))
+    return jsonify({'ok': True})
+
+
 @app.route('/feriados')
 def feriados_pagina():
     return render_template('feriados.html')
