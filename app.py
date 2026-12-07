@@ -145,9 +145,20 @@ def guardar_ultimo_accidente():
     return jsonify({'ok': True})
 
 
+MS_TEXTOS = ('alerta', 'que_paso', 'acciones', 'causas')
+MS_NUMEROS = ('pir_fat', 'pir_lti', 'pir_mdi', 'pir_mti', 'pir_fai', 'pir_inc',
+              'sif_lti', 'sif_mdi', 'sif_mti', 'sif_fai', 'sif_inc',
+              'der_actual', 'der_potencial', 'der_precursor', 'der_total')
+
+
+@app.route('/minuto_seguridad')
+def minuto_seguridad_pagina():
+    return render_template('minuto_seguridad.html')
+
+
 @app.route('/api/minuto_seguridad', methods=['GET'])
 def leer_minuto_seguridad():
-    crudo = get_config('minuto_seguridad')
+    crudo = get_config('minuto_seguridad_datos')
     try:
         return jsonify(json.loads(crudo) if crudo else {})
     except ValueError:
@@ -156,12 +167,28 @@ def leer_minuto_seguridad():
 
 @app.route('/api/minuto_seguridad', methods=['PUT'])
 def guardar_minuto_seguridad():
-    link = ((request.json or {}).get('link') or '').strip()
-    if not link:
-        return jsonify({'error': 'El link es obligatorio'}), 400
-    if not re.match(r'^https?://\S+$', link, re.IGNORECASE) or len(link) > 2000:
-        return jsonify({'error': 'El link debe comenzar con http:// o https://'}), 400
-    set_config('minuto_seguridad', json.dumps({'link': link}))
+    data = request.json or {}
+    semaforo = data.get('semaforo') or ''
+    if semaforo not in ('', 'rojo', 'amarillo', 'verde'):
+        return jsonify({'error': 'Color de semáforo inválido'}), 400
+    limpio = {'semaforo': semaforo}
+    for clave in MS_TEXTOS:
+        texto = str(data.get(clave) or '')
+        if len(texto) > 5000:
+            return jsonify({'error': 'Texto demasiado largo (máximo 5000 caracteres)'}), 400
+        limpio[clave] = texto
+    numeros = data.get('numeros') or {}
+    if not isinstance(numeros, dict):
+        return jsonify({'error': 'Números inválidos'}), 400
+    limpio['numeros'] = {}
+    for clave, valor in numeros.items():
+        if clave not in MS_NUMEROS:
+            return jsonify({'error': 'Campo numérico desconocido'}), 400
+        valor = str(valor or '').strip()
+        if valor and not re.match(r'^-?\d{1,9}([.,]\d{1,2})?$', valor):
+            return jsonify({'error': 'Solo se permiten números'}), 400
+        limpio['numeros'][clave] = valor
+    set_config('minuto_seguridad_datos', json.dumps(limpio))
     return jsonify({'ok': True})
 
 
