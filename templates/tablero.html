@@ -408,10 +408,8 @@
     setInterval(() => { if (!document.hidden) sincronizarFechaAccidente(); }, 30000);
     window.addEventListener('focus', sincronizarFechaAccidente);
 
-    // ── Minuto de Seguridad: se abre en una ventana nueva ───────────────────
-    document.getElementById('btnMinutoSeguridad').addEventListener('click', () => {
-        window.open('/minuto_seguridad', 'minutoSeguridad', 'width=1000,height=800,resizable=yes,scrollbars=yes');
-    });
+    // ── Minuto de Seguridad: se abre igual que Acción Log ───────────────────
+    document.getElementById('btnMinutoSeguridad').addEventListener('click', () => { window.open('/minuto_seguridad', '_blank'); });
 
     // ── Último accidente (ficha con fecha, operario, resumen y link) ─────────
     function actualizarEnlaceAccidente() {
