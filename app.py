@@ -4,6 +4,7 @@ import re
 import json
 from datetime import datetime, date, time as dtime, timedelta
 from flask import Flask, render_template, request, jsonify, send_file
+from jinja2 import TemplateNotFound
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils.datetime import from_excel
@@ -153,7 +154,10 @@ MS_NUMEROS = ('pir_fat', 'pir_lti', 'pir_mdi', 'pir_mti', 'pir_fai', 'pir_inc',
 
 @app.route('/minuto_seguridad')
 def minuto_seguridad_pagina():
-    return render_template('minuto_seguridad.html')
+    try:
+        return render_template('minuto_seguridad.html')
+    except TemplateNotFound:
+        return ('Falta el archivo templates/minuto_seguridad.html en el servidor. Agregalo a la carpeta templates y volvé a desplegar.', 500)
 
 
 @app.route('/api/minuto_seguridad', methods=['GET'])
