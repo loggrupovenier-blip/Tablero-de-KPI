@@ -17,9 +17,11 @@ else:
     DB_NAME = 'kpi.db'
 
 _COLS_ELEM = ("id, codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo, "
-              "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico")
+              "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico, "
+              "formula, formula_tipos")
 _COLS_INSERT_ELEM = ("codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo, "
-                     "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico")
+                     "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico, "
+                     "formula, formula_tipos")
 _TIPO_IDX = {'obj': 0, 'real': 1, 'gatillo': 2}
 
 
@@ -151,6 +153,20 @@ def _migrar_acciones(c):
             if nombre not in existentes:
                 c.execute(f"ALTER TABLE acciones ADD COLUMN {nombre} {tipo}")
     c.execute("CREATE INDEX IF NOT EXISTS ix_acciones_celda ON acciones (kpi_id, kpi_fecha, kpi_tipo)")
+
+
+def _migrar_formulas(c):
+    """Agrega al maestro las columnas de los KPI calculados por fórmula."""
+    nuevas = [('formula', 'TEXT'), ('formula_tipos', 'TEXT')]
+    if USE_PG:
+        for nombre, tipo in nuevas:
+            c.execute(f"ALTER TABLE maestro_kpi ADD COLUMN IF NOT EXISTS {nombre} {tipo}")
+    else:
+        c.execute("PRAGMA table_info(maestro_kpi)")
+        existentes = {r[1] for r in c.fetchall()}
+        for nombre, tipo in nuevas:
+            if nombre not in existentes:
+                c.execute(f"ALTER TABLE maestro_kpi ADD COLUMN {nombre} {tipo}")
 
 
 def init_db():
@@ -371,6 +387,9 @@ def init_db():
         # Migración: vínculo de las acciones con la celda del tablero
         _migrar_acciones(c)
 
+        # Migración: KPI calculados por fórmula
+        _migrar_formulas(c)
+
         # Configuración compartida entre dispositivos (ej.: fecha del último accidente)
         c.execute("CREATE TABLE IF NOT EXISTS configuracion (clave TEXT PRIMARY KEY, valor TEXT)")
 
@@ -402,7 +421,9 @@ def _row_to_elem(row):
         'fuente_info': row[12] or '',
         'tipo': row[13] or 'kpi',
         'orden': row[14] or 0,
-        'es_critico': row[15] or 'no'
+        'es_critico': row[15] or 'no',
+        'formula': row[16] or '',
+        'formula_tipos': row[17] or ''
     }
 
 
@@ -536,7 +557,8 @@ def _params_elemento(data, orden):
             data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
             data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
             data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
-            orden, data.get('es_critico', 'no'))
+            orden, data.get('es_critico', 'no'),
+            data.get('formula', '') or '', data.get('formula_tipos', '') or '')
 
 
 def agregar_elemento(data):
@@ -550,7 +572,7 @@ def agregar_elemento(data):
         c.execute("SELECT MAX(orden) FROM maestro_kpi")
         max_orden = int(c.fetchone()[0] or 0)
         nuevo_orden = max_orden + 1
-        sql = ("INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(15) + ")")
+        sql = ("INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(17) + ")")
         params = _params_elemento(data, nuevo_orden)
         if USE_PG:
             c.execute(sql + " RETURNING id", params)
@@ -578,7 +600,7 @@ def agregar_elementos_masivo(elementos):
                 c, "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES %s", filas, page_size=500)
         else:
             c.executemany(
-                "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(15) + ")", filas)
+                "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(17) + ")", filas)
     return len(filas)
 
 
@@ -594,13 +616,14 @@ def actualizar_elemento(elemento_id, data):
         c.execute(adapt_query('''UPDATE maestro_kpi SET
             codigo=?, descripcion=?, duenio=?, unidad=?, calculo=?, polaridad=?,
             definicion=?, objetivo=?, forma_calculo=?, excluye=?, periodicidad=?,
-            fuente_info=?, tipo=?, es_critico=?
+            fuente_info=?, tipo=?, es_critico=?, formula=?, formula_tipos=?
             WHERE id=?'''),
             (data.get('codigo'), data.get('descripcion'), data.get('duenio'), data.get('unidad'),
              data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
              data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
              data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
-             data.get('es_critico', 'no'), elemento_id))
+             data.get('es_critico', 'no'), data.get('formula', '') or '',
+             data.get('formula_tipos', '') or '', elemento_id))
 
 
 def eliminar_elemento(elemento_id):
