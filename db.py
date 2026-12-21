@@ -18,10 +18,10 @@ else:
 
 _COLS_ELEM = ("id, codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo, "
               "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico, "
-              "formula, formula_tipos")
+              "formula, formula_obj, formula_gatillo")
 _COLS_INSERT_ELEM = ("codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo, "
                      "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico, "
-                     "formula, formula_tipos")
+                     "formula, formula_obj, formula_gatillo")
 _TIPO_IDX = {'obj': 0, 'real': 1, 'gatillo': 2}
 
 
@@ -156,17 +156,25 @@ def _migrar_acciones(c):
 
 
 def _migrar_formulas(c):
-    """Agrega al maestro las columnas de los KPI calculados por fórmula."""
-    nuevas = [('formula', 'TEXT'), ('formula_tipos', 'TEXT')]
+    """Columnas de los KPI calculados por fórmula: una fórmula por fila del tablero.
+    formula = fórmula de la fila Real, formula_obj = Objetivo, formula_gatillo = Gatillo.
+    (formula_tipos es de la versión anterior: solo se usa para migrar.)"""
     if USE_PG:
-        for nombre, tipo in nuevas:
-            c.execute(f"ALTER TABLE maestro_kpi ADD COLUMN IF NOT EXISTS {nombre} {tipo}")
+        c.execute("SELECT column_name FROM information_schema.columns "
+                  "WHERE table_schema = current_schema() AND table_name = 'maestro_kpi'")
+        existentes = {r[0] for r in c.fetchall()}
     else:
         c.execute("PRAGMA table_info(maestro_kpi)")
         existentes = {r[1] for r in c.fetchall()}
-        for nombre, tipo in nuevas:
-            if nombre not in existentes:
-                c.execute(f"ALTER TABLE maestro_kpi ADD COLUMN {nombre} {tipo}")
+    for nombre in ('formula', 'formula_tipos', 'formula_obj', 'formula_gatillo'):
+        if nombre not in existentes:
+            c.execute(f"ALTER TABLE maestro_kpi ADD COLUMN {nombre} TEXT")
+    # Migración única: la versión anterior aplicaba la misma fórmula a varias filas según formula_tipos
+    if 'formula_obj' not in existentes:
+        c.execute("UPDATE maestro_kpi SET formula_obj = formula "
+                  "WHERE formula IS NOT NULL AND formula <> '' AND formula_tipos LIKE '%obj%'")
+        c.execute("UPDATE maestro_kpi SET formula_gatillo = formula "
+                  "WHERE formula IS NOT NULL AND formula <> '' AND formula_tipos LIKE '%gatillo%'")
 
 
 def init_db():
@@ -422,8 +430,9 @@ def _row_to_elem(row):
         'tipo': row[13] or 'kpi',
         'orden': row[14] or 0,
         'es_critico': row[15] or 'no',
-        'formula': row[16] or '',
-        'formula_tipos': row[17] or ''
+        'formula_real': row[16] or '',
+        'formula_obj': row[17] or '',
+        'formula_gatillo': row[18] or ''
     }
 
 
@@ -558,7 +567,8 @@ def _params_elemento(data, orden):
             data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
             data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
             orden, data.get('es_critico', 'no'),
-            data.get('formula', '') or '', data.get('formula_tipos', '') or '')
+            data.get('formula_real', '') or '', data.get('formula_obj', '') or '',
+            data.get('formula_gatillo', '') or '')
 
 
 def agregar_elemento(data):
@@ -572,7 +582,7 @@ def agregar_elemento(data):
         c.execute("SELECT MAX(orden) FROM maestro_kpi")
         max_orden = int(c.fetchone()[0] or 0)
         nuevo_orden = max_orden + 1
-        sql = ("INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(17) + ")")
+        sql = ("INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(18) + ")")
         params = _params_elemento(data, nuevo_orden)
         if USE_PG:
             c.execute(sql + " RETURNING id", params)
@@ -623,7 +633,7 @@ def agregar_elementos_masivo(elementos):
                 c, "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES %s", filas, page_size=500)
         else:
             c.executemany(
-                "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(17) + ")", filas)
+                "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(18) + ")", filas)
     return len(filas)
 
 
@@ -639,14 +649,14 @@ def actualizar_elemento(elemento_id, data):
         c.execute(adapt_query('''UPDATE maestro_kpi SET
             codigo=?, descripcion=?, duenio=?, unidad=?, calculo=?, polaridad=?,
             definicion=?, objetivo=?, forma_calculo=?, excluye=?, periodicidad=?,
-            fuente_info=?, tipo=?, es_critico=?, formula=?, formula_tipos=?
+            fuente_info=?, tipo=?, es_critico=?, formula=?, formula_obj=?, formula_gatillo=?
             WHERE id=?'''),
             (data.get('codigo'), data.get('descripcion'), data.get('duenio'), data.get('unidad'),
              data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
              data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
              data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
-             data.get('es_critico', 'no'), data.get('formula', '') or '',
-             data.get('formula_tipos', '') or '', elemento_id))
+             data.get('es_critico', 'no'), data.get('formula_real', '') or '',
+             data.get('formula_obj', '') or '', data.get('formula_gatillo', '') or '', elemento_id))
 
 
 def eliminar_elemento(elemento_id):
