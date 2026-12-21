@@ -66,7 +66,11 @@
         .boton-feriados:hover { background: #138d75 !important; }
         /* Triángulo violeta en la esquina de las celdas con comentario / plan de acción (como en Excel) */
         .editable.con-nota { position: relative; }
-        .editable.con-nota::after { content: ''; position: absolute; top: 0; right: 0; width: 0; height: 0; border-top: 9px solid #9b59b6; border-left: 9px solid transparent; pointer-events: none; }
+        .editable.con-nota::after, .calculada.con-nota::after { content: ''; position: absolute; top: 0; right: 0; width: 0; height: 0; border-top: 9px solid #9b59b6; border-left: 9px solid transparent; pointer-events: none; }
+        /* Celdas calculadas por fórmula (no se editan a mano) */
+        .calculada { background-color: #e3f2fd; color: #0d47a1; cursor: default; font-style: italic; }
+        .calculada.con-nota { position: relative; }
+        .calculada:focus { position: relative; z-index: 100; outline: 2px solid #ff9800; }
         .separador-fila td { background-color: #ffa500 !important; color: black !important; font-weight: bold; text-align: left !important; }
         .separador-fila td.sticky-col { background-color: #ffa500 !important; }
         .top-bar { display: flex; align-items: center; justify-content: space-between; background: linear-gradient(135deg, #1a2a3a, #2c3e50); padding: 8px 20px; border-radius: 10px; margin: 10px 0 15px 0; gap: 10px; flex-wrap: nowrap; min-height: 48px; }
@@ -700,10 +704,24 @@
         const claves = periodos.map(p => p.fecha_inicio.split('T')[0]);
         const clasesMes = periodos.map(p => `mes-${p.clase_mes}`);
         mapaKpis = {};
+        currentData.claves = claves;
+        prepararFormulas();
 
         function celdasEditables(tipo, mapa, unidad, kpiId) {
             const clase = 'valor-' + tipo;
             let s = '';
+            const kpi = kpisPorId[String(kpiId)];
+            if (tieneFormula(kpi, tipo)) {
+                // Celdas calculadas por fórmula: solo lectura (se pueden recorrer con el teclado)
+                const f = formulasCache[String(kpiId)];
+                const titulo = f.error ? `⚠️ Error en la fórmula: ${f.error}` : `Calculado: = ${kpi.formula}`;
+                for (let j = 0; j < numPeriodos; j++) {
+                    const v = valorPeriodo(kpiId, tipo, j);
+                    const valFmt = v !== null ? formatearValor(v, unidad) : '';
+                    s += `<td class="${clase} ${clasesMes[j]} calculada${celdasConNota.has(kpiId + '|' + tipo + '|' + claves[j]) ? ' con-nota' : ''}" tabindex="0" data-periodo="${claves[j]}" data-tipo="${tipo}" data-j="${j}" title="${escapeAttr(titulo)}">${valFmt}</td>`;
+                }
+                return s;
+            }
             for (let j = 0; j < numPeriodos; j++) {
                 const val = mapa[claves[j]];
                 const valFmt = (val !== '' && val !== null && val !== undefined) ? formatearValor(val, unidad) : '';
@@ -815,9 +833,10 @@
         if (!esCeldaEditable(celda)) return;
         celda.dataset.orig = celda.textContent;
         delete celda.dataset.tocada;
+        delete celda.dataset.editando;
         // Seleccionar todo el contenido: al escribir se reemplaza el valor, como en una planilla
         setTimeout(() => {
-            if (document.activeElement !== celda) return;
+            if (document.activeElement !== celda || celda.dataset.tocada === '1' || celda.dataset.editando === '1') return;   // ya se empezó a escribir
             const sel = window.getSelection();
             const rango = document.createRange();
             rango.selectNodeContents(celda);
@@ -831,20 +850,116 @@
     });
 
     tableroContainer.addEventListener('focusout', (e) => {
-        if (esCeldaEditable(e.target)) guardarCambio(e.target);
+        if (esCeldaEditable(e.target)) {
+            delete e.target.dataset.editando;
+            guardarCambio(e.target);
+        }
     });
+
+    // ── Navegación con las flechas del teclado (como en una planilla) ────────
+    // Click en una celda y después ↑ ↓ ← → para moverse. Al moverse se guarda lo escrito.
+    // F2 o doble click: modo edición (← → mueven el cursor dentro del texto).
+
+    function esCeldaNavegable(el) {
+        return el && el.classList && (el.classList.contains('editable') || el.classList.contains('calculada'));
+    }
+
+    function celdaVisible(td) {
+        return td && td.offsetParent !== null;   // las columnas de meses filtrados tienen display:none
+    }
+
+    function buscarCeldaVecina(celda, direccion) {
+        if (direccion === 'izq' || direccion === 'der') {
+            let td = celda;
+            do {
+                td = direccion === 'der' ? td.nextElementSibling : td.previousElementSibling;
+            } while (td && !(esCeldaNavegable(td) && celdaVisible(td)));
+            return td;
+        }
+        const periodo = celda.getAttribute('data-periodo');
+        let fila = celda.closest('tr');
+        while (fila) {
+            fila = direccion === 'abajo' ? fila.nextElementSibling : fila.previousElementSibling;
+            if (!fila) return null;
+            const td = fila.querySelector(`td[data-periodo="${periodo}"]`);
+            if (esCeldaNavegable(td) && celdaVisible(td)) return td;
+        }
+        return null;
+    }
+
+    // Lleva la celda a la vista sin que quede tapada por las columnas fijas ni por la cabecera
+    function asegurarCeldaVisible(td) {
+        const cont = td.closest('.table-container');
+        if (!cont) return;
+        const c = cont.getBoundingClientRect();
+        const r = td.getBoundingClientRect();
+        let limIzq = c.left;
+        td.closest('tr').querySelectorAll('td.sticky-col').forEach(f => {
+            const fr = f.getBoundingClientRect();
+            if (fr.right > limIzq) limIzq = fr.right;
+        });
+        const thead = cont.querySelector('thead');
+        const limSup = c.top + (thead ? thead.offsetHeight : 0);
+        const limDer = c.left + cont.clientWidth;
+        const limInf = c.top + cont.clientHeight;
+        if (r.left < limIzq) cont.scrollLeft -= (limIzq - r.left);
+        else if (r.right > limDer) cont.scrollLeft += (r.right - limDer);
+        if (r.top < limSup) cont.scrollTop -= (limSup - r.top);
+        else if (r.bottom > limInf) cont.scrollTop += (r.bottom - limInf);
+    }
+
+    function moverACelda(celda, direccion) {
+        const destino = buscarCeldaVecina(celda, direccion);
+        if (!destino) return;
+        destino.focus({ preventScroll: true });   // el blur de la celda actual guarda el valor
+        if (esCeldaEditable(destino)) {
+            // Selecciona todo al instante: al escribir se reemplaza el valor, como en una planilla
+            const sel = window.getSelection();
+            const rango = document.createRange();
+            rango.selectNodeContents(destino);
+            sel.removeAllRanges();
+            sel.addRange(rango);
+        }
+        asegurarCeldaVisible(destino);
+    }
+
+    function entrarModoEdicion(celda) {
+        celda.dataset.editando = '1';
+        const sel = window.getSelection();
+        const rango = document.createRange();
+        rango.selectNodeContents(celda);
+        rango.collapse(false);   // cursor al final del texto
+        sel.removeAllRanges();
+        sel.addRange(rango);
+    }
+
+    const TECLAS_FLECHA = { ArrowUp: 'arriba', ArrowDown: 'abajo', ArrowLeft: 'izq', ArrowRight: 'der' };
 
     tableroContainer.addEventListener('keydown', (e) => {
         const celda = e.target;
-        if (!esCeldaEditable(celda)) return;
-        if (e.key === 'Enter') {
+        if (!esCeldaNavegable(celda)) return;
+        const editable = esCeldaEditable(celda);
+        if (editable && e.key === 'Enter') {
             e.preventDefault();
             celda.blur();
-        } else if (e.key === 'Escape') {
+        } else if (editable && e.key === 'Escape') {
             celda.textContent = celda.dataset.orig !== undefined ? celda.dataset.orig : celda.textContent;
             delete celda.dataset.tocada;
             celda.blur();
+        } else if (editable && e.key === 'F2') {
+            e.preventDefault();
+            entrarModoEdicion(celda);
+        } else if (TECLAS_FLECHA[e.key] && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+            const dir = TECLAS_FLECHA[e.key];
+            // En modo edición, ← y → mueven el cursor dentro del texto
+            if (editable && celda.dataset.editando === '1' && (dir === 'izq' || dir === 'der')) return;
+            e.preventDefault();
+            moverACelda(celda, dir);
         }
+    });
+
+    tableroContainer.addEventListener('dblclick', (e) => {
+        if (esCeldaEditable(e.target)) entrarModoEdicion(e.target);
     });
 
     // Pegar siempre como texto plano (sin formato de Excel/Word)
@@ -933,7 +1048,7 @@
         // Actualización inmediata en pantalla
         mapa[kpiId][periodo] = (valorNum === null) ? '' : valorNum;
         celda.textContent = (valorNum !== null) ? formatearValor(valorNum, unidad) : '';
-        recalcularFila(filaObj);
+        recalcularTrasCambio(filaObj);
         programarAjusteSticky();
 
         encolarGuardado({ kpi_id: kpiId, fecha: periodo, tipo: tipo, valor: valorNum }, () => {
@@ -941,7 +1056,7 @@
             if (habiaPrevio) mapa[kpiId][periodo] = previo; else delete mapa[kpiId][periodo];
             if (celda.isConnected) {
                 celda.textContent = (previo !== undefined && previo !== '' && previo !== null) ? formatearValor(previo, unidad) : '';
-                recalcularFila(filaObj);
+                recalcularTrasCambio(filaObj);
             }
         });
     }
@@ -1008,8 +1123,10 @@
             }
         }
 
-        const mtdObj = agregarSegunMetodo(valoresObjVisibles, metodo);
-        const mtdReal = agregarSegunMetodo(valoresRealVisibles, metodo);
+        // KPI con fórmula: el MTD se calcula con la fórmula sobre el MTD de cada KPI usado
+        const kpiFila = kpisPorId[filaObj.getAttribute('data-kpi-id')];
+        const mtdObj = tieneFormula(kpiFila, 'obj') ? mtdValor(kpiFila.id, 'obj', visibles) : agregarSegunMetodo(valoresObjVisibles, metodo);
+        const mtdReal = tieneFormula(kpiFila, 'real') ? mtdValor(kpiFila.id, 'real', visibles) : agregarSegunMetodo(valoresRealVisibles, metodo);
 
         const mtdCeldaObj = filaObj.querySelector('.mtd-val');
         const mtdCeldaReal = filaReal.querySelector('.mtd-val');
@@ -1029,8 +1146,173 @@
                 const valGat = parsearValor(celdasGatillo[i].textContent, unidad);
                 if (valGat !== null) valoresGatilloVisibles.push(valGat);
             }
-            const mtdGatillo = agregarSegunMetodo(valoresGatilloVisibles, metodo);
+            const mtdGatillo = tieneFormula(kpiFila, 'gatillo') ? mtdValor(kpiFila.id, 'gatillo', visibles) : agregarSegunMetodo(valoresGatilloVisibles, metodo);
             filaGatillo.querySelector('.mtd-val').textContent = (mtdGatillo !== null) ? formatearValor(mtdGatillo, unidad) : '';
+        }
+    }
+
+    // ── KPI calculados por fórmula ───────────────────────────────────────────
+    // Fórmula con códigos entre corchetes: [1.1] + [1.2], ([2.1] - [2.2]) / [2.1] * 100
+    // Si falta algún valor o hay división por cero, la celda queda vacía.
+
+    let kpisPorId = {};       // id -> KPI (los del tablero y los usados en fórmulas)
+    let kpisPorCodigo = {};   // código -> KPI
+    let formulasCache = {};   // id -> { ast, error }
+    const IDX_TIPO = { obj: 0, real: 1, gatillo: 2 };
+
+    function compilarFormula(texto) {
+        texto = texto || '';
+        const tokens = [];
+        const re = /\s*(?:\[([^\[\]]+)\]|(\d+(?:[.,]\d+)?)|([-+*\/()]))/y;
+        let pos = 0;
+        while (pos < texto.length) {
+            if (texto.slice(pos).trim() === '') break;
+            re.lastIndex = pos;
+            const m = re.exec(texto);
+            if (!m) throw new Error('Fórmula inválida');
+            if (m[1] !== undefined) tokens.push({ t: 'ref', v: m[1].trim() });
+            else if (m[2] !== undefined) tokens.push({ t: 'num', v: parseFloat(m[2].replace(',', '.')) });
+            else tokens.push({ t: 'op', v: m[3] });
+            pos = re.lastIndex;
+        }
+        let i = 0;
+        const es = (v) => tokens[i] && tokens[i].t === 'op' && tokens[i].v === v;
+        function expr() {
+            let a = term();
+            while (es('+') || es('-')) { const op = tokens[i++].v; a = { t: 'bin', op, a, b: term() }; }
+            return a;
+        }
+        function term() {
+            let a = factor();
+            while (es('*') || es('/')) { const op = tokens[i++].v; a = { t: 'bin', op, a, b: factor() }; }
+            return a;
+        }
+        function factor() {
+            const tk = tokens[i];
+            if (!tk) throw new Error('Fórmula incompleta');
+            if (es('-')) { i++; return { t: 'neg', a: factor() }; }
+            if (es('+')) { i++; return factor(); }
+            if (es('(')) {
+                i++;
+                const a = expr();
+                if (!es(')')) throw new Error('Falta cerrar un paréntesis');
+                i++;
+                return a;
+            }
+            if (tk.t === 'num') { i++; return { t: 'num', v: tk.v }; }
+            if (tk.t === 'ref') {
+                i++;
+                const ref = kpisPorCodigo[tk.v];
+                if (!ref) throw new Error(`No existe el KPI [${tk.v}]`);
+                return { t: 'ref', id: String(ref.id) };
+            }
+            throw new Error('Fórmula inválida');
+        }
+        const ast = expr();
+        if (i < tokens.length) throw new Error('Fórmula inválida');
+        return ast;
+    }
+
+    function evaluarAst(n, valorRef) {
+        if (n.t === 'num') return n.v;
+        if (n.t === 'ref') return valorRef(n.id);
+        if (n.t === 'neg') { const a = evaluarAst(n.a, valorRef); return a === null ? null : -a; }
+        const a = evaluarAst(n.a, valorRef);
+        if (a === null) return null;
+        const b = evaluarAst(n.b, valorRef);
+        if (b === null) return null;
+        if (n.op === '+') return a + b;
+        if (n.op === '-') return a - b;
+        if (n.op === '*') return a * b;
+        if (b === 0) return null;   // división por cero
+        return a / b;
+    }
+
+    function prepararFormulas() {
+        kpisPorId = {}; kpisPorCodigo = {}; formulasCache = {};
+        const todos = currentData.elementos.filter(e => e.tipo === 'kpi')
+            .concat(Object.values(currentData.kpisRef || {}));
+        todos.forEach(k => {
+            kpisPorId[String(k.id)] = k;
+            if (k.codigo) kpisPorCodigo[k.codigo] = k;
+        });
+        todos.forEach(k => {
+            if (!k.formula || !k.formula.trim()) return;
+            try { formulasCache[String(k.id)] = { ast: compilarFormula(k.formula) }; }
+            catch (err) { formulasCache[String(k.id)] = { ast: null, error: err.message }; }
+        });
+    }
+
+    function hayFormulas() { return Object.keys(formulasCache).length > 0; }
+
+    function tieneFormula(kpi, tipo) {
+        if (!kpi || !formulasCache[String(kpi.id)]) return false;
+        return (kpi.formula_tipos || 'real').split(',').map(t => t.trim()).includes(tipo);
+    }
+
+    function aNumero(v, unidad) {
+        if (v === '' || v === null || v === undefined) return null;
+        if (typeof v === 'number') return isNaN(v) ? null : v;
+        return parsearValor(v, unidad);
+    }
+
+    function mapaValores(id, tipo) {
+        const principal = tipo === 'obj' ? currentData.valoresObj : tipo === 'real' ? currentData.valoresReal : (currentData.valoresGatillo || {});
+        if (principal[id]) return principal[id];
+        const ref = (currentData.valoresRef || {})[id];
+        return ref ? (ref[IDX_TIPO[tipo]] || {}) : {};
+    }
+
+    // Valor de un KPI en la columna j (si tiene fórmula, se calcula)
+    function valorPeriodo(id, tipo, j, prof = 0) {
+        if (prof > 25) return null;
+        const kpi = kpisPorId[String(id)];
+        if (!kpi) return null;
+        if (tieneFormula(kpi, tipo)) {
+            const f = formulasCache[String(kpi.id)];
+            if (!f.ast) return null;
+            return evaluarAst(f.ast, rid => valorPeriodo(rid, tipo, j, prof + 1));
+        }
+        return aNumero(mapaValores(kpi.id, tipo)[currentData.claves[j]], kpi.unidad);
+    }
+
+    // MTD de un KPI sobre las columnas visibles (si tiene fórmula, fórmula sobre los MTD de sus KPI)
+    function mtdValor(id, tipo, visibles, prof = 0) {
+        if (prof > 25) return null;
+        const kpi = kpisPorId[String(id)];
+        if (!kpi) return null;
+        if (tieneFormula(kpi, tipo)) {
+            const f = formulasCache[String(kpi.id)];
+            if (!f.ast) return null;
+            return evaluarAst(f.ast, rid => mtdValor(rid, tipo, visibles, prof + 1));
+        }
+        const vals = [];
+        for (let j = 0; j < currentData.claves.length; j++) {
+            if (!visibles[j]) continue;
+            const v = valorPeriodo(kpi.id, tipo, j, prof + 1);
+            if (v !== null) vals.push(v);
+        }
+        return agregarSegunMetodo(vals, kpi.calculo);
+    }
+
+    function actualizarCeldasCalculadas() {
+        document.querySelectorAll('#tablaKPI td.calculada').forEach(td => {
+            const fila = obtenerFilaObj(td);
+            if (!fila) return;
+            const kpiId = fila.getAttribute('data-kpi-id');
+            const kpi = kpisPorId[kpiId];
+            const v = valorPeriodo(kpiId, td.getAttribute('data-tipo'), Number(td.getAttribute('data-j')));
+            td.textContent = v !== null ? formatearValor(v, kpi ? kpi.unidad : '') : '';
+        });
+    }
+
+    // Después de editar una celda: si hay fórmulas, se recalculan todas las que dependen de los valores
+    function recalcularTrasCambio(filaObj) {
+        if (hayFormulas()) {
+            actualizarCeldasCalculadas();
+            recalcularMTD();
+        } else {
+            recalcularFila(filaObj);
         }
     }
 
@@ -1042,7 +1324,7 @@
     let comentarioData = { kpi_id: null, fecha: null, tipo: null };
 
     document.addEventListener('contextmenu', function(e) {
-        const celda = e.target.closest('.editable');
+        const celda = e.target.closest('.editable, .calculada');
         if (!celda) return;
         e.preventDefault();
         const filaObj = obtenerFilaObj(celda);   // también funciona desde las filas Real y Gatillo
@@ -1078,7 +1360,7 @@
     function marcarCeldaNota(kpiId, fecha, tipo, tiene) {
         const clave = `${kpiId}|${tipo}|${fecha}`;
         if (tiene) celdasConNota.add(clave); else celdasConNota.delete(clave);
-        const celda = document.querySelector(`#tablaKPI tr[data-kpi-id="${kpiId}"] td.editable[data-tipo="${tipo}"][data-periodo="${fecha}"]`);
+        const celda = document.querySelector(`#tablaKPI tr[data-kpi-id="${kpiId}"] td[data-tipo="${tipo}"][data-periodo="${fecha}"]`);
         if (celda) celda.classList.toggle('con-nota', !!tiene);
     }
 
