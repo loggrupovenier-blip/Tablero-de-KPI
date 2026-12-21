@@ -106,6 +106,13 @@
         .formula-fila { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
         .formula-fila select { width: auto; flex: 1; min-width: 200px; margin: 0; }
         .formula-fila label { font-size: 13px; margin: 0; white-space: nowrap; }
+        .formula-item { background: #fff; border: 1px solid #cfe3f5; border-radius: 6px; padding: 8px 10px 2px; margin-bottom: 8px; }
+        .formula-item-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 6px; font-size: 13px; }
+        .formula-item-cab label { font-weight: normal; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; margin: 0; }
+        .formula-item-cab input[type=checkbox] { width: auto; margin: 0; }
+        .formula-item-cab .btn-quitar-formula { margin-left: auto; background: #e74c3c; color: white; border: none; border-radius: 4px; padding: 3px 9px; cursor: pointer; font-size: 12px; }
+        .btn-agregar-formula { background: #3498db; color: white; white-space: nowrap; }
+        .btn-agregar-formula:disabled { opacity: 0.45; cursor: not-allowed; }
         .chip-formula { background: #e3f2fd; color: #0d47a1; font-family: Consolas, 'Courier New', monospace; font-weight: normal; white-space: normal; }
         @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; } }
     </style>
@@ -221,17 +228,12 @@
                     </div>
                     <div><label>Fuente de información <span class="required">*</span>:</label><input type="text" id="fuente_info" required></div>
                     <div class="full formula-box">
-                        <label>🧮 Fórmula (opcional):</label>
-                        <input type="text" id="formula" placeholder="Ej.: [1.1] + [1.2]   ·   ([2.1] - [2.2]) / [2.1]" autocomplete="off">
-                        <div class="formula-ayuda">Si la completás, el valor se calcula solo a partir de otros KPI y no se escribe a mano en el tablero. Escribí el código de cada KPI entre corchetes y usá <b>+</b> (suma), <b>-</b> (resta), <b>*</b> (multiplicación), <b>/</b> (división) y paréntesis. También se pueden usar números, ej.: [3.1] / [3.2] * 100. Dejala vacía para cargar el valor a mano.</div>
+                        <label>🧮 Fórmulas (opcional):</label>
+                        <div class="formula-ayuda">Si cargás una fórmula, el valor de esa fila se calcula solo a partir de otros KPI y no se escribe a mano en el tablero. Escribí el código de cada KPI entre corchetes y usá <b>+</b> (suma), <b>-</b> (resta), <b>*</b> (multiplicación), <b>/</b> (división) y paréntesis, ej.: ([2.1] - [2.2]) / [2.1] * 100. En cada fórmula marcá a qué filas se aplica (Real, Objetivo, Gatillo); podés agregar otra fórmula para que cada fila tenga la suya. Las filas sin fórmula se cargan a mano. La fila Gatillo solo aparece en los KPI críticos.</div>
+                        <div id="listaFormulas"></div>
                         <div class="formula-fila">
+                            <button type="button" class="btn btn-agregar-formula" id="btnAgregarFormula">➕ Agregar otra fórmula</button>
                             <select id="formulaInsertarKpi"><option value="">➕ Insertar un KPI en la fórmula...</option></select>
-                            <label for="formula_tipos">Calcular:</label>
-                            <select id="formula_tipos">
-                                <option value="real">Solo Real</option>
-                                <option value="real,obj">Real y Objetivo</option>
-                                <option value="real,obj,gatillo">Real, Objetivo y Gatillo</option>
-                            </select>
                         </div>
                     </div>
                 </div>
@@ -348,13 +350,14 @@
                 celdaCritico.appendChild(chipCritico);
             }
             const celdaFormula = row.insertCell(15);
-            if (elem.tipo !== 'separador' && elem.formula) {
-                const chipFormula = document.createElement('span');
-                chipFormula.className = 'chip chip-formula';
-                const nombresTipos = {'real': 'Real', 'real,obj': 'Real y Obj', 'real,obj,gatillo': 'Real, Obj y Gatillo'};
-                chipFormula.textContent = elem.formula;
-                chipFormula.title = 'Calcula: ' + (nombresTipos[elem.formula_tipos || 'real'] || 'Real');
-                celdaFormula.appendChild(chipFormula);
+            if (elem.tipo !== 'separador') {
+                agruparFormulas(elem).forEach(g => {
+                    const chipFormula = document.createElement('div');
+                    chipFormula.className = 'chip chip-formula';
+                    chipFormula.style.margin = '2px 0';
+                    chipFormula.textContent = `${g.tipos.map(t => NOMBRES_FILA_CORTO[t]).join(' y ')}: ${g.texto}`;
+                    celdaFormula.appendChild(chipFormula);
+                });
             }
             const acciones = row.insertCell(16);
             acciones.className = 'col-acciones';
@@ -456,8 +459,7 @@
         setPeriodicidadCheckboxes(elem.periodicidad || '');
         document.getElementById('fuente_info').value = elem.fuente_info || '';
         document.getElementById('es_critico').value = elem.es_critico || 'no';
-        document.getElementById('formula').value = elem.formula || '';
-        document.getElementById('formula_tipos').value = elem.formula_tipos || 'real';
+        cargarFormulasEnFormulario(elem);
         cargarSelectorFormula(elem.id);
         document.getElementById('ubicacionGrupo').style.display = 'none';
         document.getElementById('periodosSection').style.display = 'block';
@@ -473,8 +475,7 @@
         document.getElementById('elementoForm').reset();
         setPeriodicidadCheckboxes('');
         document.getElementById('es_critico').value = 'no';
-        document.getElementById('formula').value = '';
-        document.getElementById('formula_tipos').value = 'real';
+        cargarFormulasEnFormulario(null);
         cargarSelectorFormula(null);
         cargarSelectorUbicacion();
         document.getElementById('ubicacionGrupo').style.display = 'block';
@@ -486,6 +487,10 @@
         event.preventDefault();
         if (!validarPeriodicidad()) return;
         
+        let formulas;
+        try { formulas = leerFormulasDelFormulario(); }
+        catch (e) { alert(e.message); return; }
+
         const id   = document.getElementById('elementoId').value;
         const tipo = document.getElementById('tipoElemento').value;
         const periodicidadStr = getPeriodicidadSeleccionada();
@@ -505,8 +510,7 @@
             periodicidad: periodicidadStr,
             fuente_info: document.getElementById('fuente_info').value,
             es_critico: document.getElementById('es_critico').value,
-            formula: document.getElementById('formula').value.trim(),
-            formula_tipos: document.getElementById('formula_tipos').value
+            ...formulas
         };
         if (!id) data.ubicar_despues_de = document.getElementById('ubicacionSelect').value;
         
@@ -553,9 +557,113 @@
         });
     }
 
+    // ── Lista de fórmulas (una o varias; cada una se aplica a Real, Objetivo y/o Gatillo) ──
+    const TIPOS_FILA = ['real', 'obj', 'gatillo'];
+    const NOMBRES_FILA = { real: 'Real', obj: 'Objetivo', gatillo: 'Gatillo' };
+    const NOMBRES_FILA_CORTO = { real: 'Real', obj: 'Obj', gatillo: 'Gatillo' };
+    let ultimaFormulaInput = null;   // donde se inserta el KPI elegido en el desplegable
+
+    // Junta las filas que tienen la misma fórmula: [{texto, tipos:[...]}]
+    function agruparFormulas(elem) {
+        const grupos = [];
+        TIPOS_FILA.forEach(t => {
+            const texto = ((elem && elem['formula_' + t]) || '').trim();
+            if (!texto) return;
+            const g = grupos.find(x => x.texto === texto);
+            if (g) g.tipos.push(t); else grupos.push({ texto, tipos: [t] });
+        });
+        return grupos;
+    }
+
+    function itemsFormula() { return Array.from(document.querySelectorAll('#listaFormulas .formula-item')); }
+
+    function actualizarListaFormulas() {
+        const items = itemsFormula();
+        items.forEach((it, i) => {
+            it.querySelector('.formula-num').textContent = items.length > 1 ? `Fórmula ${i + 1}` : 'Fórmula';
+            it.querySelector('.btn-quitar-formula').style.display = items.length > 1 ? '' : 'none';
+        });
+        document.getElementById('btnAgregarFormula').disabled = items.length >= TIPOS_FILA.length;
+    }
+
+    function agregarBloqueFormula(texto, tipos) {
+        const usados = new Set();
+        itemsFormula().forEach(it => it.querySelectorAll('input[type=checkbox]:checked').forEach(c => usados.add(c.value)));
+        if (!tipos) { const libre = TIPOS_FILA.find(t => !usados.has(t)); tipos = libre ? [libre] : []; }
+        const item = document.createElement('div');
+        item.className = 'formula-item';
+        const cab = document.createElement('div');
+        cab.className = 'formula-item-cab';
+        const num = document.createElement('b'); num.className = 'formula-num';
+        cab.appendChild(num);
+        const txt = document.createElement('span'); txt.textContent = 'Se aplica a:';
+        cab.appendChild(txt);
+        TIPOS_FILA.forEach(t => {
+            const lb = document.createElement('label');
+            const cb = document.createElement('input');
+            cb.type = 'checkbox'; cb.value = t; cb.checked = tipos.includes(t);
+            // Cada fila puede tener una sola fórmula: al marcarla acá se desmarca en las otras
+            cb.addEventListener('change', () => {
+                if (!cb.checked) return;
+                itemsFormula().forEach(otro => {
+                    if (otro === item) return;
+                    const c = otro.querySelector(`input[type=checkbox][value="${t}"]`);
+                    if (c) c.checked = false;
+                });
+            });
+            lb.appendChild(cb); lb.appendChild(document.createTextNode(NOMBRES_FILA[t]));
+            cab.appendChild(lb);
+        });
+        const quitar = document.createElement('button');
+        quitar.type = 'button'; quitar.className = 'btn-quitar-formula'; quitar.textContent = '🗑 Quitar';
+        quitar.onclick = () => {
+            if (ultimaFormulaInput && item.contains(ultimaFormulaInput)) ultimaFormulaInput = null;
+            item.remove();
+            actualizarListaFormulas();
+        };
+        cab.appendChild(quitar);
+        const input = document.createElement('input');
+        input.type = 'text'; input.className = 'formula-input'; input.autocomplete = 'off';
+        input.placeholder = 'Ej.: [1.1] + [1.2]   ·   ([2.1] - [2.2]) / [2.1]';
+        input.value = texto || '';
+        input.addEventListener('focus', () => { ultimaFormulaInput = input; });
+        item.appendChild(cab); item.appendChild(input);
+        document.getElementById('listaFormulas').appendChild(item);
+        actualizarListaFormulas();
+        return input;
+    }
+
+    function cargarFormulasEnFormulario(elem) {
+        document.getElementById('listaFormulas').innerHTML = '';
+        ultimaFormulaInput = null;
+        const grupos = agruparFormulas(elem);
+        if (grupos.length === 0) agregarBloqueFormula('', ['real']);
+        else grupos.forEach(g => agregarBloqueFormula(g.texto, g.tipos));
+    }
+
+    function leerFormulasDelFormulario() {
+        const res = { formula_real: '', formula_obj: '', formula_gatillo: '' };
+        itemsFormula().forEach((it, i) => {
+            const texto = it.querySelector('.formula-input').value.trim();
+            if (!texto) return;
+            const tipos = Array.from(it.querySelectorAll('input[type=checkbox]:checked')).map(c => c.value);
+            if (tipos.length === 0) {
+                throw new Error(`Marcá a qué fila se aplica la fórmula "${texto}" (Real, Objetivo o Gatillo).`);
+            }
+            tipos.forEach(t => { res['formula_' + t] = texto; });
+        });
+        return res;
+    }
+
+    document.getElementById('btnAgregarFormula').addEventListener('click', () => {
+        agregarBloqueFormula('', null).focus();
+    });
+
     document.getElementById('formulaInsertarKpi').addEventListener('change', function() {
         if (!this.value) return;
-        const input = document.getElementById('formula');
+        const items = itemsFormula();
+        const input = (ultimaFormulaInput && ultimaFormulaInput.isConnected) ? ultimaFormulaInput
+            : (items.length ? items[items.length - 1].querySelector('.formula-input') : agregarBloqueFormula('', null));
         const texto = `[${this.value}]`;
         const ini = input.selectionStart ?? input.value.length;
         const fin = input.selectionEnd ?? input.value.length;
