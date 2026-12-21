@@ -580,7 +580,30 @@ def agregar_elemento(data):
         else:
             c.execute(sql, params)
             new_id = c.lastrowid
+        _ubicar_elemento(c, new_id, data.get('ubicar_despues_de'))
     return new_id
+
+
+def _ubicar_elemento(c, nuevo_id, despues_de):
+    """Mueve el elemento recién creado: 'inicio' = primero; un id = justo debajo de ese elemento.
+    Vacío o None = queda al final. Renumera el orden de todos para que quede prolijo."""
+    if despues_de in (None, '', 'final'):
+        return
+    c.execute("SELECT id FROM maestro_kpi ORDER BY orden, id")
+    ids = [r[0] for r in c.fetchall() if r[0] != nuevo_id]
+    if despues_de == 'inicio':
+        pos = 0
+    else:
+        try:
+            ref = int(despues_de)
+        except (TypeError, ValueError):
+            return
+        if ref not in ids:
+            return
+        pos = ids.index(ref) + 1
+    ids.insert(pos, nuevo_id)
+    c.executemany(adapt_query("UPDATE maestro_kpi SET orden = ? WHERE id = ?"),
+                  [(i + 1, eid) for i, eid in enumerate(ids)])
 
 
 def agregar_elementos_masivo(elementos):
