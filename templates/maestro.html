@@ -99,6 +99,13 @@
         .mensaje-import.exito { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; display: block; }
         .mensaje-import.error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; display: block; }
         .mensaje-import.warning { background: #fff3cd; color: #856404; border: 1px solid #ffeeba; display: block; }
+        .formula-box { background: #f0f7fd; border: 1px solid #cfe3f5; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; }
+        .formula-box input { font-family: Consolas, 'Courier New', monospace; font-size: 14px; margin-bottom: 6px; }
+        .formula-ayuda { font-size: 12px; color: #555; margin-bottom: 8px; line-height: 1.4; }
+        .formula-fila { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+        .formula-fila select { width: auto; flex: 1; min-width: 200px; margin: 0; }
+        .formula-fila label { font-size: 13px; margin: 0; white-space: nowrap; }
+        .chip-formula { background: #e3f2fd; color: #0d47a1; font-family: Consolas, 'Courier New', monospace; font-weight: normal; white-space: normal; }
         @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; } }
     </style>
 </head>
@@ -139,7 +146,7 @@
                 <tr><th>Orden</th><th>Tipo</th><th>Código</th><th>Descripción</th><th>Dueño</th>
                 <th>Unidad</th><th>Cálculo</th><th>Polaridad</th><th>Definición</th>
                 <th>Objetivo</th><th>Forma cálculo</th><th>Excluye</th><th>Periodicidad</th>
-                <th>Fuente</th><th>¿Crítico?</th><th class="col-acciones">Acciones</th></tr>
+                <th>Fuente</th><th>¿Crítico?</th><th>Fórmula</th><th class="col-acciones">Acciones</th></tr>
             </thead>
             <tbody id="cuerpoMaestro"></tbody>
         </table>
@@ -208,6 +215,20 @@
                         </div>
                     </div>
                     <div><label>Fuente de información <span class="required">*</span>:</label><input type="text" id="fuente_info" required></div>
+                    <div class="full formula-box">
+                        <label>🧮 Fórmula (opcional):</label>
+                        <input type="text" id="formula" placeholder="Ej.: [1.1] + [1.2]   ·   ([2.1] - [2.2]) / [2.1]" autocomplete="off">
+                        <div class="formula-ayuda">Si la completás, el valor se calcula solo a partir de otros KPI y no se escribe a mano en el tablero. Escribí el código de cada KPI entre corchetes y usá <b>+</b> (suma), <b>-</b> (resta), <b>*</b> (multiplicación), <b>/</b> (división) y paréntesis. También se pueden usar números, ej.: [3.1] / [3.2] * 100. Dejala vacía para cargar el valor a mano.</div>
+                        <div class="formula-fila">
+                            <select id="formulaInsertarKpi"><option value="">➕ Insertar un KPI en la fórmula...</option></select>
+                            <label for="formula_tipos">Calcular:</label>
+                            <select id="formula_tipos">
+                                <option value="real">Solo Real</option>
+                                <option value="real,obj">Real y Objetivo</option>
+                                <option value="real,obj,gatillo">Real, Objetivo y Gatillo</option>
+                            </select>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="periodos-section" id="periodosSection" style="display:none;">
@@ -321,7 +342,16 @@
                 chipCritico.textContent = elem.es_critico === 'si' ? 'Sí' : 'No';
                 celdaCritico.appendChild(chipCritico);
             }
-            const acciones = row.insertCell(15);
+            const celdaFormula = row.insertCell(15);
+            if (elem.tipo !== 'separador' && elem.formula) {
+                const chipFormula = document.createElement('span');
+                chipFormula.className = 'chip chip-formula';
+                const nombresTipos = {'real': 'Real', 'real,obj': 'Real y Obj', 'real,obj,gatillo': 'Real, Obj y Gatillo'};
+                chipFormula.textContent = elem.formula;
+                chipFormula.title = 'Calcula: ' + (nombresTipos[elem.formula_tipos || 'real'] || 'Real');
+                celdaFormula.appendChild(chipFormula);
+            }
+            const acciones = row.insertCell(16);
             acciones.className = 'col-acciones';
             const caja = document.createElement('div');
             caja.className = 'acciones-celda';
@@ -421,6 +451,9 @@
         setPeriodicidadCheckboxes(elem.periodicidad || '');
         document.getElementById('fuente_info').value = elem.fuente_info || '';
         document.getElementById('es_critico').value = elem.es_critico || 'no';
+        document.getElementById('formula').value = elem.formula || '';
+        document.getElementById('formula_tipos').value = elem.formula_tipos || 'real';
+        cargarSelectorFormula(elem.id);
         document.getElementById('periodosSection').style.display = 'block';
         document.getElementById('modalForm').style.display = 'block';
         cargarPeriodos(id);
@@ -434,6 +467,9 @@
         document.getElementById('elementoForm').reset();
         setPeriodicidadCheckboxes('');
         document.getElementById('es_critico').value = 'no';
+        document.getElementById('formula').value = '';
+        document.getElementById('formula_tipos').value = 'real';
+        cargarSelectorFormula(null);
         document.getElementById('periodosSection').style.display = 'none';
         document.getElementById('modalForm').style.display = 'block';
     }
@@ -460,7 +496,9 @@
             excluye: document.getElementById('excluye').value,
             periodicidad: periodicidadStr,
             fuente_info: document.getElementById('fuente_info').value,
-            es_critico: document.getElementById('es_critico').value
+            es_critico: document.getElementById('es_critico').value,
+            formula: document.getElementById('formula').value.trim(),
+            formula_tipos: document.getElementById('formula_tipos').value
         };
         
         let url = '/api/elemento', method = 'POST';
@@ -473,6 +511,30 @@
     }
 
     function cerrarModal() { document.getElementById('modalForm').style.display = 'none'; }
+
+    // ── Fórmula: desplegable para insertar códigos de KPI ───────────────────
+    function cargarSelectorFormula(idPropio) {
+        const sel = document.getElementById('formulaInsertarKpi');
+        sel.innerHTML = '<option value="">➕ Insertar un KPI en la fórmula...</option>';
+        elementos.filter(e => e.tipo === 'kpi' && e.codigo && e.id != idPropio).forEach(e => {
+            const o = document.createElement('option');
+            o.value = e.codigo;
+            o.textContent = `[${e.codigo}] ${e.descripcion || ''}`;
+            sel.appendChild(o);
+        });
+    }
+
+    document.getElementById('formulaInsertarKpi').addEventListener('change', function() {
+        if (!this.value) return;
+        const input = document.getElementById('formula');
+        const texto = `[${this.value}]`;
+        const ini = input.selectionStart ?? input.value.length;
+        const fin = input.selectionEnd ?? input.value.length;
+        input.value = input.value.slice(0, ini) + texto + input.value.slice(fin);
+        input.focus();
+        input.selectionStart = input.selectionEnd = ini + texto.length;
+        this.value = '';
+    });
 
     // ── Funciones de importación/exportación ────────────────────────────────
 
