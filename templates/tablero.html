@@ -713,8 +713,8 @@
             const kpi = kpisPorId[String(kpiId)];
             if (tieneFormula(kpi, tipo)) {
                 // Celdas calculadas por fórmula: solo lectura (se pueden recorrer con el teclado)
-                const f = formulasCache[String(kpiId)];
-                const titulo = f.error ? `⚠️ Error en la fórmula: ${f.error}` : `Calculado: = ${kpi.formula}`;
+                const f = formulasCache[String(kpiId)][tipo];
+                const titulo = f.error ? `⚠️ Error en la fórmula: ${f.error}` : `Calculado: = ${kpi['formula_' + tipo]}`;
                 for (let j = 0; j < numPeriodos; j++) {
                     const v = valorPeriodo(kpiId, tipo, j);
                     const valFmt = v !== null ? formatearValor(v, unidad) : '';
@@ -1158,7 +1158,7 @@
 
     let kpisPorId = {};       // id -> KPI (los del tablero y los usados en fórmulas)
     let kpisPorCodigo = {};   // código -> KPI
-    let formulasCache = {};   // id -> { ast, error }
+    let formulasCache = {};   // id -> { real|obj|gatillo: { ast, error } }  (una fórmula por fila)
     const IDX_TIPO = { obj: 0, real: 1, gatillo: 2 };
 
     function compilarFormula(texto) {
@@ -1238,17 +1238,21 @@
             if (k.codigo) kpisPorCodigo[k.codigo] = k;
         });
         todos.forEach(k => {
-            if (!k.formula || !k.formula.trim()) return;
-            try { formulasCache[String(k.id)] = { ast: compilarFormula(k.formula) }; }
-            catch (err) { formulasCache[String(k.id)] = { ast: null, error: err.message }; }
+            ['real', 'obj', 'gatillo'].forEach(tipo => {
+                const texto = (k['formula_' + tipo] || '').trim();
+                if (!texto) return;
+                const id = String(k.id);
+                if (!formulasCache[id]) formulasCache[id] = {};
+                try { formulasCache[id][tipo] = { ast: compilarFormula(texto) }; }
+                catch (err) { formulasCache[id][tipo] = { ast: null, error: err.message }; }
+            });
         });
     }
 
     function hayFormulas() { return Object.keys(formulasCache).length > 0; }
 
     function tieneFormula(kpi, tipo) {
-        if (!kpi || !formulasCache[String(kpi.id)]) return false;
-        return (kpi.formula_tipos || 'real').split(',').map(t => t.trim()).includes(tipo);
+        return !!(kpi && formulasCache[String(kpi.id)] && formulasCache[String(kpi.id)][tipo]);
     }
 
     function aNumero(v, unidad) {
@@ -1270,7 +1274,7 @@
         const kpi = kpisPorId[String(id)];
         if (!kpi) return null;
         if (tieneFormula(kpi, tipo)) {
-            const f = formulasCache[String(kpi.id)];
+            const f = formulasCache[String(kpi.id)][tipo];
             if (!f.ast) return null;
             return evaluarAst(f.ast, rid => valorPeriodo(rid, tipo, j, prof + 1));
         }
