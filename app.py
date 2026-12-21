@@ -185,8 +185,9 @@ def analizar_formula(formula):
     return codigos
 
 
-def validar_formula_kpi(codigo, formula, formulas_por_codigo):
-    """formulas_por_codigo: {codigo: formula de la misma fila} de los OTROS KPI. Devuelve la fórmula limpia."""
+def validar_formula_kpi(codigo, formula, formulas_por_codigo, permitir_propio=False):
+    """formulas_por_codigo: {codigo: formula de la misma fila} de los OTROS KPI. Devuelve la fórmula limpia.
+    permitir_propio: en la fórmula de Gatillo el propio código significa 'mi Objetivo'."""
     formula = (formula or '').strip()
     if not formula:
         return ''
@@ -195,11 +196,13 @@ def validar_formula_kpi(codigo, formula, formulas_por_codigo):
     refs = analizar_formula(formula)
     for c in refs:
         if c == codigo:
+            if permitir_propio:
+                continue
             raise ValueError(f'La fórmula no puede usar el mismo KPI [{c}]')
         if c not in formulas_por_codigo:
             raise ValueError(f'La fórmula usa el código [{c}], que no existe en el maestro')
     # Referencias circulares (A usa B y B usa A, directa o indirectamente)
-    pendientes, vistos = list(refs), set()
+    pendientes, vistos = [r for r in refs if r != codigo], set()
     while pendientes:
         c = pendientes.pop()
         if c in vistos:
@@ -226,7 +229,7 @@ def validar_formulas_elemento(data, otros_kpis):
             continue
         mapa = {k['codigo']: k.get(campo) or '' for k in otros_kpis if k.get('codigo') and k['codigo'] != codigo}
         try:
-            data[campo] = validar_formula_kpi(codigo, data.get(campo), mapa)
+            data[campo] = validar_formula_kpi(codigo, data.get(campo), mapa, permitir_propio=(tipo == 'gatillo'))
         except ValueError as e:
             raise ValueError(f'Fórmula de {NOMBRES_FILA[tipo]}: {e}')
 
