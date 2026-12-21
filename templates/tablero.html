@@ -1106,11 +1106,12 @@
 
         const valoresObjVisibles = [];
         const valoresRealVisibles = [];
+        const kpiIdFila = filaObj.getAttribute('data-kpi-id');
 
         for (let i = 0; i < n; i++) {
             const tdReal = celdasReal[i];
-            const valObj = parsearValor(celdasObj[i].textContent, unidad);
-            const valReal = parsearValor(tdReal.textContent, unidad);
+            const valObj = valorCeldaNumero(celdasObj[i], unidad, kpiIdFila);
+            const valReal = valorCeldaNumero(tdReal, unidad, kpiIdFila);
 
             if (visibles[i]) {
                 if (valObj !== null) valoresObjVisibles.push(valObj);
@@ -1123,10 +1124,9 @@
             }
         }
 
-        // KPI con fórmula: el MTD se calcula con la fórmula sobre el MTD de cada KPI usado
-        const kpiFila = kpisPorId[filaObj.getAttribute('data-kpi-id')];
-        const mtdObj = tieneFormula(kpiFila, 'obj') ? mtdValor(kpiFila.id, 'obj', visibles) : agregarSegunMetodo(valoresObjVisibles, metodo);
-        const mtdReal = tieneFormula(kpiFila, 'real') ? mtdValor(kpiFila.id, 'real', visibles) : agregarSegunMetodo(valoresRealVisibles, metodo);
+        // El MTD siempre acumula según el Cálculo del KPI (suma, promedio o máximo), también en los KPI con fórmula
+        const mtdObj = agregarSegunMetodo(valoresObjVisibles, metodo);
+        const mtdReal = agregarSegunMetodo(valoresRealVisibles, metodo);
 
         const mtdCeldaObj = filaObj.querySelector('.mtd-val');
         const mtdCeldaReal = filaReal.querySelector('.mtd-val');
@@ -1143,10 +1143,10 @@
             const valoresGatilloVisibles = [];
             for (let i = 0; i < celdasGatillo.length; i++) {
                 if (!visibles[i]) continue;
-                const valGat = parsearValor(celdasGatillo[i].textContent, unidad);
+                const valGat = valorCeldaNumero(celdasGatillo[i], unidad, kpiIdFila);
                 if (valGat !== null) valoresGatilloVisibles.push(valGat);
             }
-            const mtdGatillo = tieneFormula(kpiFila, 'gatillo') ? mtdValor(kpiFila.id, 'gatillo', visibles) : agregarSegunMetodo(valoresGatilloVisibles, metodo);
+            const mtdGatillo = agregarSegunMetodo(valoresGatilloVisibles, metodo);
             filaGatillo.querySelector('.mtd-val').textContent = (mtdGatillo !== null) ? formatearValor(mtdGatillo, unidad) : '';
         }
     }
@@ -1154,6 +1154,7 @@
     // ── KPI calculados por fórmula ───────────────────────────────────────────
     // Fórmula con códigos entre corchetes: [1.1] + [1.2], ([2.1] - [2.2]) / [2.1] * 100
     // Si falta algún valor o hay división por cero, la celda queda vacía.
+    // El MTD NO usa la fórmula: acumula los valores de las columnas según el Cálculo del KPI.
 
     let kpisPorId = {};       // id -> KPI (los del tablero y los usados en fórmulas)
     let kpisPorCodigo = {};   // código -> KPI
@@ -1276,23 +1277,12 @@
         return aNumero(mapaValores(kpi.id, tipo)[currentData.claves[j]], kpi.unidad);
     }
 
-    // MTD de un KPI sobre las columnas visibles (si tiene fórmula, fórmula sobre los MTD de sus KPI)
-    function mtdValor(id, tipo, visibles, prof = 0) {
-        if (prof > 25) return null;
-        const kpi = kpisPorId[String(id)];
-        if (!kpi) return null;
-        if (tieneFormula(kpi, tipo)) {
-            const f = formulasCache[String(kpi.id)];
-            if (!f.ast) return null;
-            return evaluarAst(f.ast, rid => mtdValor(rid, tipo, visibles, prof + 1));
+    // Valor numérico de una celda: las calculadas usan el resultado exacto de la fórmula (sin el redondeo de pantalla)
+    function valorCeldaNumero(td, unidad, kpiId) {
+        if (td.classList.contains('calculada')) {
+            return valorPeriodo(kpiId, td.getAttribute('data-tipo'), Number(td.getAttribute('data-j')));
         }
-        const vals = [];
-        for (let j = 0; j < currentData.claves.length; j++) {
-            if (!visibles[j]) continue;
-            const v = valorPeriodo(kpi.id, tipo, j, prof + 1);
-            if (v !== null) vals.push(v);
-        }
-        return agregarSegunMetodo(vals, kpi.calculo);
+        return parsearValor(td.textContent, unidad);
     }
 
     function actualizarCeldasCalculadas() {
