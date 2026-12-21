@@ -1276,6 +1276,14 @@
         if (tieneFormula(kpi, tipo)) {
             const f = formulasCache[String(kpi.id)][tipo];
             if (!f.ast) return null;
+            if (tipo === 'gatillo') {
+                // Fórmula de Gatillo: el propio código = su Objetivo; los demás KPI usan su Gatillo y, si no tienen, su Objetivo
+                return evaluarAst(f.ast, rid => {
+                    if (rid === String(kpi.id)) return valorPeriodo(rid, 'obj', j, prof + 1);
+                    const g = valorPeriodo(rid, 'gatillo', j, prof + 1);
+                    return g !== null ? g : valorPeriodo(rid, 'obj', j, prof + 1);
+                });
+            }
             return evaluarAst(f.ast, rid => valorPeriodo(rid, tipo, j, prof + 1));
         }
         return aNumero(mapaValores(kpi.id, tipo)[currentData.claves[j]], kpi.unidad);
