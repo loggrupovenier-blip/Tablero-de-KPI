@@ -104,6 +104,130 @@ def agregar_valores_periodo(kpi, dias_keys, valores_diarios_obj, valores_diarios
             calcular_valor_agregado(vals_gatillo, calculo))
 
 
+# ── KPI CALCULADOS POR FÓRMULA ───────────────────────────────────────────────
+# La fórmula usa los códigos de otros KPI entre corchetes: [1.1] + [1.2], ([2.1] - [2.2]) / [2.1] * 100
+# Operadores: + - * / y paréntesis. El cálculo se hace en el tablero (no se guarda en la BD).
+
+TIPOS_FORMULA = ('real', 'real,obj', 'real,obj,gatillo')
+_TOKEN_FORMULA = re.compile(r'\s*(?:\[([^\[\]]+)\]|(\d+(?:[.,]\d+)?)|([-+*/()]))')
+
+
+def codigos_en_formula(formula):
+    return [c.strip() for c in re.findall(r'\[([^\[\]]+)\]', formula or '') if c.strip()]
+
+
+def analizar_formula(formula):
+    """Valida la sintaxis de la fórmula. Devuelve el conjunto de códigos usados. ValueError si es inválida."""
+    texto = (formula or '').strip()
+    tokens = []
+    pos = 0
+    while pos < len(texto):
+        if texto[pos:].strip() == '':
+            break
+        m = _TOKEN_FORMULA.match(texto, pos)
+        if not m:
+            raise ValueError(f"Fórmula inválida cerca de: '{texto[pos:pos + 12].strip()}'")
+        if m.group(1) is not None:
+            tokens.append(('ref', m.group(1).strip()))
+        elif m.group(2) is not None:
+            tokens.append(('num', m.group(2)))
+        else:
+            tokens.append(('op', m.group(3)))
+        pos = m.end()
+
+    codigos = set()
+    idx = [0]
+
+    def actual():
+        return tokens[idx[0]] if idx[0] < len(tokens) else (None, None)
+
+    def expr():
+        term()
+        while actual() in (('op', '+'), ('op', '-')):
+            idx[0] += 1
+            term()
+
+    def term():
+        factor()
+        while actual() in (('op', '*'), ('op', '/')):
+            idx[0] += 1
+            factor()
+
+    def factor():
+        tipo, val = actual()
+        if tipo is None:
+            raise ValueError('La fórmula está incompleta')
+        if (tipo, val) in (('op', '+'), ('op', '-')):
+            idx[0] += 1
+            factor()
+            return
+        if (tipo, val) == ('op', '('):
+            idx[0] += 1
+            expr()
+            if actual() != ('op', ')'):
+                raise ValueError('Falta cerrar un paréntesis en la fórmula')
+            idx[0] += 1
+            return
+        if tipo in ('num', 'ref'):
+            idx[0] += 1
+            if tipo == 'ref':
+                codigos.add(val)
+            return
+        raise ValueError(f"Fórmula inválida: '{val}' fuera de lugar")
+
+    expr()
+    if idx[0] < len(tokens):
+        raise ValueError(f"Fórmula inválida: '{tokens[idx[0]][1]}' fuera de lugar")
+    if not codigos:
+        raise ValueError('La fórmula debe usar al menos un KPI, ej.: [1.1] + [1.2]')
+    return codigos
+
+
+def validar_formula_kpi(codigo, formula, formula_tipos, formulas_por_codigo):
+    """formulas_por_codigo: {codigo: formula} de los OTROS KPI. Devuelve (formula, formula_tipos) normalizados."""
+    formula = (formula or '').strip()
+    if not formula:
+        return '', ''
+    if len(formula) > 1000:
+        raise ValueError('La fórmula es demasiado larga')
+    refs = analizar_formula(formula)
+    for c in refs:
+        if c == codigo:
+            raise ValueError(f'La fórmula no puede usar el mismo KPI [{c}]')
+        if c not in formulas_por_codigo:
+            raise ValueError(f'La fórmula usa el código [{c}], que no existe en el maestro')
+    # Referencias circulares (A usa B y B usa A, directa o indirectamente)
+    pendientes, vistos = list(refs), set()
+    while pendientes:
+        c = pendientes.pop()
+        if c in vistos:
+            continue
+        vistos.add(c)
+        for r in codigos_en_formula(formulas_por_codigo.get(c)):
+            if r == codigo:
+                raise ValueError(f'Referencia circular: [{c}] ya usa a [{codigo}] en su fórmula')
+            pendientes.append(r)
+    tipos = (formula_tipos or '').replace(' ', '').lower()
+    if tipos not in TIPOS_FORMULA:
+        tipos = 'real'
+    return formula, tipos
+
+
+def _preparar_formula(data, elemento_id=None):
+    """Valida y normaliza la fórmula del elemento que se va a guardar (modifica data)."""
+    if (data.get('tipo') or 'kpi') != 'kpi':
+        data['formula'], data['formula_tipos'] = '', ''
+        return
+    if not (data.get('formula') or '').strip():
+        data['formula'], data['formula_tipos'] = '', ''
+        return
+    mapa = {e['codigo']: e.get('formula') or '' for e in get_elementos_ordenados()
+            if e['tipo'] == 'kpi' and e['codigo'] and e['id'] != elemento_id}
+    codigo = (data.get('codigo') or '').strip()
+    data['formula'], data['formula_tipos'] = validar_formula_kpi(
+        codigo, data.get('formula'), data.get('formula_tipos'), mapa)
+
+
 @app.route('/')
 def index():
     return render_template('tablero.html')
@@ -281,9 +405,7 @@ def api_tablero():
         valores_gatillo = {}
         vacio = ({}, {}, {})
 
-        for kpi in elementos_filtrados:
-            if kpi['tipo'] != 'kpi':
-                continue
+        def valores_por_periodo(kpi):
             obj_guardado, real_guardado, gatillo_guardado = valores_anio.get(kpi['id'], vacio)
             obj_por_periodo = {}
             real_por_periodo = {}
@@ -318,9 +440,34 @@ def api_tablero():
                         else:
                             destino[fecha_key] = segundos_a_tiempo(calc) if es_tiempo else calc
 
+            return obj_por_periodo, real_por_periodo, gatillo_por_periodo
+
+        for kpi in elementos_filtrados:
+            if kpi['tipo'] != 'kpi':
+                continue
+            obj_por_periodo, real_por_periodo, gatillo_por_periodo = valores_por_periodo(kpi)
             valores_obj[kpi['id']] = obj_por_periodo
             valores_real[kpi['id']] = real_por_periodo
             valores_gatillo[kpi['id']] = gatillo_por_periodo
+
+        # KPI que usan las fórmulas pero no se muestran en este tablero: se envían aparte para poder calcular
+        kpis_por_codigo = {e['codigo']: e for e in elementos if e['tipo'] == 'kpi' and e['codigo']}
+        ids_tablero = {e['id'] for e in elementos_filtrados if e['tipo'] == 'kpi'}
+        pendientes = [e for e in elementos_filtrados if e['tipo'] == 'kpi' and e.get('formula')]
+        vistos = set()
+        kpis_ref, valores_ref = {}, {}
+        while pendientes:
+            k = pendientes.pop()
+            for cod in codigos_en_formula(k.get('formula')):
+                ref = kpis_por_codigo.get(cod)
+                if not ref or ref['id'] in vistos:
+                    continue
+                vistos.add(ref['id'])
+                if ref['id'] not in ids_tablero:
+                    kpis_ref[ref['id']] = ref
+                    valores_ref[ref['id']] = list(valores_por_periodo(ref))
+                if ref.get('formula'):
+                    pendientes.append(ref)
 
         return jsonify({
             'periodos': periodos_json,
@@ -328,6 +475,8 @@ def api_tablero():
             'valoresObj': valores_obj,
             'valoresReal': valores_real,
             'valoresGatillo': valores_gatillo,
+            'kpisRef': kpis_ref,
+            'valoresRef': valores_ref,
             'mesesUnicos': meses_unicos,
             'celdasConNota': get_celdas_con_nota(year),
             'yearActual': datetime.now().year,
@@ -376,6 +525,7 @@ def api_get_elemento(elemento_id):
 def api_create_elemento():
     data = request.json
     try:
+        _preparar_formula(data)
         new_id = agregar_elemento(data)
         return jsonify({'id': new_id})
     except ValueError as e:
@@ -386,6 +536,7 @@ def api_create_elemento():
 def api_update_elemento(elemento_id):
     data = request.json
     try:
+        _preparar_formula(data, elemento_id)
         actualizar_elemento(elemento_id, data)
         return jsonify({'ok': True})
     except ValueError as e:
@@ -594,7 +745,7 @@ def exportar_maestro():
         ws.title = "Maestro KPI"
         headers = ['id', 'tipo', 'codigo', 'descripcion', 'duenio', 'unidad', 'calculo',
                    'polaridad', 'definicion', 'objetivo', 'forma_calculo', 'excluye',
-                   'periodicidad', 'fuente_info', 'es_critico', 'orden']
+                   'periodicidad', 'fuente_info', 'es_critico', 'orden', 'formula', 'formula_tipos']
         ws.append(headers)
         for elem in elementos:
             ws.append([
@@ -603,7 +754,8 @@ def exportar_maestro():
                 elem.get('calculo') or '', elem.get('polaridad') or '', elem.get('definicion') or '',
                 elem.get('objetivo') or '', elem.get('forma_calculo') or '', elem.get('excluye') or '',
                 elem.get('periodicidad') or '', elem.get('fuente_info') or '',
-                elem.get('es_critico') or 'no', elem.get('orden') or 0
+                elem.get('es_critico') or 'no', elem.get('orden') or 0,
+                elem.get('formula') or '', elem.get('formula_tipos') or ''
             ])
         estilo_excel(wb, ws, "MAESTRO DE KPI - Exportación")
         output = io.BytesIO()
@@ -747,7 +899,7 @@ def importar_maestro():
         for row_num, row in enumerate(ws.iter_rows(min_row=fila_enc + 1, values_only=True), start=fila_enc + 1):
             if not row or all(cell is None for cell in row):
                 continue
-            row = _completar(row, 16)
+            row = _completar(row, 18)
             try:
                 elem_data = {
                     'tipo': _texto(row[1]).lower() or 'kpi', 'codigo': _texto(row[2]) or None,
@@ -757,6 +909,7 @@ def importar_maestro():
                     'objetivo': _texto(row[9]), 'forma_calculo': _texto(row[10]),
                     'excluye': _texto(row[11]), 'periodicidad': _texto(row[12]).lower(),
                     'fuente_info': _texto(row[13]), 'es_critico': _texto(row[14]).lower().replace('í', 'i') or 'no',
+                    'formula': _texto(row[16]), 'formula_tipos': _texto(row[17]).lower(),
                 }
                 if elem_data['tipo'] not in ('kpi', 'separador'):
                     errores.append(f"Fila {row_num}: Tipo inválido '{elem_data['tipo']}'")
@@ -772,10 +925,28 @@ def importar_maestro():
                         errores.append(f"Fila {row_num}: La descripción es obligatoria")
                         continue
                     codigos_existentes.add(elem_data['codigo'])
-                a_insertar.append(elem_data)
+                a_insertar.append((row_num, elem_data))
             except Exception as e:
                 errores.append(f"Fila {row_num}: {str(e)}")
-        importados = agregar_elementos_masivo(a_insertar)    # una sola transacción
+        # Fórmulas: pueden usar KPI existentes o de este mismo archivo
+        formulas = {e['codigo']: e.get('formula') or '' for e in existentes if e['tipo'] == 'kpi' and e['codigo']}
+        for _, d in a_insertar:
+            if d['tipo'] == 'kpi':
+                formulas[d['codigo']] = d['formula']
+        validos = []
+        for row_num, d in a_insertar:
+            if d['tipo'] != 'kpi':
+                d['formula'], d['formula_tipos'] = '', ''
+            else:
+                otros = {k: v for k, v in formulas.items() if k != d['codigo']}
+                try:
+                    d['formula'], d['formula_tipos'] = validar_formula_kpi(
+                        d['codigo'], d['formula'], d['formula_tipos'], otros)
+                except ValueError as e:
+                    errores.append(f"Fila {row_num}: {str(e)}")
+                    continue
+            validos.append(d)
+        importados = agregar_elementos_masivo(validos)    # una sola transacción
         return jsonify({'ok': True, 'importados': importados, 'errores': errores})
     except Exception as e:
         return jsonify({'error': f'Error al procesar el archivo: {str(e)}'}), 400
@@ -833,11 +1004,11 @@ def plantilla_maestro():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Plantilla Maestro KPI"
-    headers = ['id', 'tipo', 'codigo', 'descripcion', 'duenio', 'unidad', 'calculo', 'polaridad', 'definicion', 'objetivo', 'forma_calculo', 'excluye', 'periodicidad', 'fuente_info', 'es_critico', 'orden']
+    headers = ['id', 'tipo', 'codigo', 'descripcion', 'duenio', 'unidad', 'calculo', 'polaridad', 'definicion', 'objetivo', 'forma_calculo', 'excluye', 'periodicidad', 'fuente_info', 'es_critico', 'orden', 'formula', 'formula_tipos']
     ws.append(headers)
-    ws.append(['', 'kpi', '1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'Número de lesiones', 'Reducir a 0', 'Suma', 'Ninguna', 'diaria', 'Registro interno', 'no', ''])
-    ws.append(['', 'separador', '', 'SEGURIDAD', '', '', '', '', '', '', '', '', '', '', '', ''])
-    ws.append(['', 'kpi', '1.2', 'Días sin accidentes', 'Ref Seguridad', '#', 'suma', '▲', 'Días consecutivos', 'Mantener', 'Conteo', 'Ninguna', 'diaria', 'Registro', 'no', ''])
+    ws.append(['', 'kpi', '1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'Número de lesiones', 'Reducir a 0', 'Suma', 'Ninguna', 'diaria', 'Registro interno', 'no', '', '', ''])
+    ws.append(['', 'separador', '', 'SEGURIDAD', '', '', '', '', '', '', '', '', '', '', '', '', '', ''])
+    ws.append(['', 'kpi', '1.2', 'Días sin accidentes', 'Ref Seguridad', '#', 'suma', '▲', 'Días consecutivos', 'Mantener', 'Conteo', 'Ninguna', 'diaria', 'Registro', 'no', '', '', ''])
     estilo_excel(wb, ws, "PLANTILLA MAESTRO KPI")
     output = io.BytesIO()
     wb.save(output)
