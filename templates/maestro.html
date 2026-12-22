@@ -452,7 +452,8 @@
         document.getElementById('descripcion').value = elem.descripcion || '';
         document.getElementById('duenio').value = elem.duenio || '';
         document.getElementById('unidad').value = elem.unidad || '#';
-        document.getElementById('unidad_medida').value = elem.unidad_medida || '';
+        document.getElementById('unidad_medida').value = elem.unidad_medida || elem.unidad || '#';
+        tipoDatoAnterior = document.getElementById('unidad').value;
         document.getElementById('calculo').value = elem.calculo || 'suma';
         document.getElementById('polaridad').value = elem.polaridad || '▼';
         document.getElementById('definicion').value = elem.definicion || '';
@@ -476,6 +477,8 @@
         document.getElementById('elementoId').value = '';
         document.getElementById('tipoElemento').value = 'kpi';
         document.getElementById('elementoForm').reset();
+        tipoDatoAnterior = document.getElementById('unidad').value;
+        document.getElementById('unidad_medida').value = tipoDatoAnterior;   // por defecto, igual al Tipo de Dato
         setPeriodicidadCheckboxes('');
         document.getElementById('es_critico').value = 'no';
         cargarFormulasEnFormulario(null);
@@ -528,6 +531,14 @@
         ultimoEditadoId = id || idNuevo || null;   // resalta la fila guardada (también la nueva, en su lugar)
         await cargarMaestro();
     }
+
+    // La Unidad acompaña al Tipo de Dato mientras no se haya escrito una propia
+    let tipoDatoAnterior = '#';
+    document.getElementById('unidad').addEventListener('change', function() {
+        const campo = document.getElementById('unidad_medida');
+        if (!campo.value.trim() || campo.value.trim() === tipoDatoAnterior) campo.value = this.value;
+        tipoDatoAnterior = this.value;
+    });
 
     function cerrarModal() { document.getElementById('modalForm').style.display = 'none'; }
 
