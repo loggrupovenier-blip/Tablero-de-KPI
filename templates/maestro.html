@@ -152,7 +152,7 @@
         <table id="tablaMaestro">
             <thead>
                 <tr><th>Orden</th><th>Tipo</th><th>Código</th><th>Descripción</th><th>Dueño</th>
-                <th>Unidad</th><th>Cálculo</th><th>Polaridad</th><th>Definición</th>
+                <th>Tipo de Dato</th><th>Unidad</th><th>Cálculo</th><th>Polaridad</th><th>Definición</th>
                 <th>Objetivo</th><th>Forma cálculo</th><th>Excluye</th><th>Periodicidad</th>
                 <th>Fuente</th><th>¿Crítico?</th><th>Fórmula</th><th class="col-acciones">Acciones</th></tr>
             </thead>
@@ -182,7 +182,7 @@
                     <div><label>Dueño <span class="required">*</span>:</label><input type="text" id="duenio" required></div>
                     <div class="full"><label>Descripción <span class="required">*</span>:</label><input type="text" id="descripcion" required></div>
                     <div>
-                        <label>Unidad <span class="required">*</span>:</label>
+                        <label>Tipo de Dato <span class="required">*</span>:</label>
                         <select id="unidad" required>
                             <option value="#"># (entero)</option>
                             <option value="0.00">0.00 (2 decimales)</option>
@@ -191,6 +191,7 @@
                             <option value="HH:MM:SS">HH:MM:SS (tiempo)</option>
                         </select>
                     </div>
+                    <div><label>Unidad:</label><input type="text" id="unidad_medida" maxlength="30" placeholder="Ej.: Accidentes, Hl, Horas, Personas"></div>
                     <div>
                         <label>Cálculo <span class="required">*</span>:</label>
                         <select id="calculo" required>
@@ -207,13 +208,6 @@
                             <option value="=">= (igualdad)</option>
                         </select>
                     </div>
-                    <div>
-                        <label>¿Es crítico? <span class="required">*</span>:</label>
-                        <select id="es_critico" required>
-                            <option value="no">No</option>
-                            <option value="si">Sí</option>
-                        </select>
-                    </div>
                     <div><label>Definición <span class="required">*</span>:</label><textarea id="definicion" rows="3" required></textarea></div>
                     <div><label>Objetivo <span class="required">*</span>:</label><textarea id="objetivo" rows="3" required></textarea></div>
                     <div><label>Forma de cálculo <span class="required">*</span>:</label><textarea id="forma_calculo" rows="3" required></textarea></div>
@@ -226,7 +220,14 @@
                             <label><input type="checkbox" value="mensual"> Mensual</label>
                         </div>
                     </div>
-                    <div><label>Fuente de información <span class="required">*</span>:</label><input type="text" id="fuente_info" required></div>
+                    <div>
+                        <label>¿Es crítico? <span class="required">*</span>:</label>
+                        <select id="es_critico" required>
+                            <option value="no">No</option>
+                            <option value="si">Sí</option>
+                        </select>
+                    </div>
+                    <div class="full"><label>Fuente de información <span class="required">*</span>:</label><input type="text" id="fuente_info" required></div>
                     <div class="full formula-box">
                         <label>🧮 Fórmulas (opcional):</label>
                         <div class="formula-ayuda">Si cargás una fórmula, el valor de esa fila se calcula solo a partir de otros KPI y no se escribe a mano en el tablero. Escribí el código de cada KPI entre corchetes y usá <b>+</b> (suma), <b>-</b> (resta), <b>*</b> (multiplicación), <b>/</b> (división) y paréntesis, ej.: ([2.1] - [2.2]) / [2.1] * 100. En cada fórmula marcá a qué filas se aplica (Real, Objetivo, Gatillo); podés agregar otra fórmula para que cada fila tenga la suya. Las filas sin fórmula se cargan a mano. La fila Gatillo solo aparece en los KPI críticos.<br><b>Gatillo:</b> cada KPI de la fórmula usa su Gatillo y, si no tiene, su Objetivo. Para calcular sobre el Objetivo de este mismo KPI usá su propio código, ej.: [5.5] * 0.9.</div>
@@ -280,7 +281,7 @@
 
     function coincideBusqueda(elem) {
         if (!filtroTexto) return true;
-        return [elem.codigo, elem.descripcion, elem.duenio, elem.fuente_info, elem.definicion, elem.objetivo]
+        return [elem.codigo, elem.descripcion, elem.duenio, elem.fuente_info, elem.definicion, elem.objetivo, elem.unidad_medida]
             .some(c => normalizar(c).includes(filtroTexto));
     }
 
@@ -328,28 +329,29 @@
             celdaTexto(row.insertCell(3), elem.descripcion, true);
             row.insertCell(4).innerText = elem.duenio || '';
             row.insertCell(5).innerText = elem.unidad;
-            row.insertCell(6).innerText = elem.calculo;
-            row.insertCell(7).innerText = elem.polaridad;
-            celdaTexto(row.insertCell(8), elem.definicion);
-            celdaTexto(row.insertCell(9), elem.objetivo);
-            celdaTexto(row.insertCell(10), elem.forma_calculo);
-            celdaTexto(row.insertCell(11), elem.excluye);
+            row.insertCell(6).innerText = elem.unidad_medida || '';
+            row.insertCell(7).innerText = elem.calculo;
+            row.insertCell(8).innerText = elem.polaridad;
+            celdaTexto(row.insertCell(9), elem.definicion);
+            celdaTexto(row.insertCell(10), elem.objetivo);
+            celdaTexto(row.insertCell(11), elem.forma_calculo);
+            celdaTexto(row.insertCell(12), elem.excluye);
             let periodicidadMostrar = '';
             if (elem.periodicidad) {
                 const opts = elem.periodicidad.split(',');
                 const nombres = {diaria:'Diaria', semanal:'Semanal', mensual:'Mensual'};
                 periodicidadMostrar = opts.map(o => nombres[o] || o).join(', ');
             }
-            row.insertCell(12).innerText = periodicidadMostrar;
-            celdaTexto(row.insertCell(13), elem.fuente_info, true);
-            const celdaCritico = row.insertCell(14);
+            row.insertCell(13).innerText = periodicidadMostrar;
+            celdaTexto(row.insertCell(14), elem.fuente_info, true);
+            const celdaCritico = row.insertCell(15);
             if (elem.tipo !== 'separador') {
                 const chipCritico = document.createElement('span');
                 chipCritico.className = 'chip ' + (elem.es_critico === 'si' ? 'chip-si' : 'chip-no');
                 chipCritico.textContent = elem.es_critico === 'si' ? 'Sí' : 'No';
                 celdaCritico.appendChild(chipCritico);
             }
-            const celdaFormula = row.insertCell(15);
+            const celdaFormula = row.insertCell(16);
             if (elem.tipo !== 'separador') {
                 agruparFormulas(elem).forEach(g => {
                     const chipFormula = document.createElement('div');
@@ -359,7 +361,7 @@
                     celdaFormula.appendChild(chipFormula);
                 });
             }
-            const acciones = row.insertCell(16);
+            const acciones = row.insertCell(17);
             acciones.className = 'col-acciones';
             const caja = document.createElement('div');
             caja.className = 'acciones-celda';
@@ -450,6 +452,7 @@
         document.getElementById('descripcion').value = elem.descripcion || '';
         document.getElementById('duenio').value = elem.duenio || '';
         document.getElementById('unidad').value = elem.unidad || '#';
+        document.getElementById('unidad_medida').value = elem.unidad_medida || '';
         document.getElementById('calculo').value = elem.calculo || 'suma';
         document.getElementById('polaridad').value = elem.polaridad || '▼';
         document.getElementById('definicion').value = elem.definicion || '';
@@ -500,7 +503,8 @@
             codigo: document.getElementById('codigo').value,
             descripcion: document.getElementById('descripcion').value,
             duenio: document.getElementById('duenio').value,
-            unidad: document.getElementById('unidad').value,
+            unidad: document.getElementById('unidad').value,                 // Tipo de Dato
+            unidad_medida: document.getElementById('unidad_medida').value.trim(),   // Unidad (texto, se ve en el tablero)
             calculo: document.getElementById('calculo').value,
             polaridad: document.getElementById('polaridad').value,
             definicion: document.getElementById('definicion').value,
