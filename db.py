@@ -16,12 +16,14 @@ else:
     USE_PG = False
     DB_NAME = 'kpi.db'
 
+# OJO con los nombres: la columna "unidad" guarda el TIPO DE DATO (#, 0.00, %, $, HH:MM:SS), que define formato
+# y cálculos. La "Unidad" que se escribe a mano y se ve en el tablero está en "unidad_medida".
 _COLS_ELEM = ("id, codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo, "
               "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico, "
-              "formula, formula_obj, formula_gatillo")
+              "formula, formula_obj, formula_gatillo, unidad_medida")
 _COLS_INSERT_ELEM = ("codigo, descripcion, duenio, unidad, calculo, polaridad, definicion, objetivo, "
                      "forma_calculo, excluye, periodicidad, fuente_info, tipo, orden, es_critico, "
-                     "formula, formula_obj, formula_gatillo")
+                     "formula, formula_obj, formula_gatillo, unidad_medida")
 _TIPO_IDX = {'obj': 0, 'real': 1, 'gatillo': 2}
 
 
@@ -175,6 +177,16 @@ def _migrar_formulas(c):
                   "WHERE formula IS NOT NULL AND formula <> '' AND formula_tipos LIKE '%obj%'")
         c.execute("UPDATE maestro_kpi SET formula_gatillo = formula "
                   "WHERE formula IS NOT NULL AND formula <> '' AND formula_tipos LIKE '%gatillo%'")
+
+
+def _migrar_unidad_medida(c):
+    """Agrega la columna de la Unidad escrita a mano (la columna 'unidad' es el Tipo de Dato)."""
+    if USE_PG:
+        c.execute("ALTER TABLE maestro_kpi ADD COLUMN IF NOT EXISTS unidad_medida TEXT")
+    else:
+        c.execute("PRAGMA table_info(maestro_kpi)")
+        if 'unidad_medida' not in {r[1] for r in c.fetchall()}:
+            c.execute("ALTER TABLE maestro_kpi ADD COLUMN unidad_medida TEXT")
 
 
 def init_db():
@@ -398,6 +410,9 @@ def init_db():
         # Migración: KPI calculados por fórmula
         _migrar_formulas(c)
 
+        # Migración: Unidad escrita (visible en el tablero)
+        _migrar_unidad_medida(c)
+
         # Configuración compartida entre dispositivos (ej.: fecha del último accidente)
         c.execute("CREATE TABLE IF NOT EXISTS configuracion (clave TEXT PRIMARY KEY, valor TEXT)")
 
@@ -432,7 +447,8 @@ def _row_to_elem(row):
         'es_critico': row[15] or 'no',
         'formula_real': row[16] or '',
         'formula_obj': row[17] or '',
-        'formula_gatillo': row[18] or ''
+        'formula_gatillo': row[18] or '',
+        'unidad_medida': row[19] or ''
     }
 
 
@@ -568,7 +584,7 @@ def _params_elemento(data, orden):
             data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
             orden, data.get('es_critico', 'no'),
             data.get('formula_real', '') or '', data.get('formula_obj', '') or '',
-            data.get('formula_gatillo', '') or '')
+            data.get('formula_gatillo', '') or '', (data.get('unidad_medida') or '').strip())
 
 
 def agregar_elemento(data):
@@ -582,7 +598,7 @@ def agregar_elemento(data):
         c.execute("SELECT MAX(orden) FROM maestro_kpi")
         max_orden = int(c.fetchone()[0] or 0)
         nuevo_orden = max_orden + 1
-        sql = ("INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(18) + ")")
+        sql = ("INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(19) + ")")
         params = _params_elemento(data, nuevo_orden)
         if USE_PG:
             c.execute(sql + " RETURNING id", params)
@@ -633,7 +649,7 @@ def agregar_elementos_masivo(elementos):
                 c, "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES %s", filas, page_size=500)
         else:
             c.executemany(
-                "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(18) + ")", filas)
+                "INSERT INTO maestro_kpi (" + _COLS_INSERT_ELEM + ") VALUES (" + ph(19) + ")", filas)
     return len(filas)
 
 
@@ -649,14 +665,16 @@ def actualizar_elemento(elemento_id, data):
         c.execute(adapt_query('''UPDATE maestro_kpi SET
             codigo=?, descripcion=?, duenio=?, unidad=?, calculo=?, polaridad=?,
             definicion=?, objetivo=?, forma_calculo=?, excluye=?, periodicidad=?,
-            fuente_info=?, tipo=?, es_critico=?, formula=?, formula_obj=?, formula_gatillo=?
+            fuente_info=?, tipo=?, es_critico=?, formula=?, formula_obj=?, formula_gatillo=?,
+            unidad_medida=?
             WHERE id=?'''),
             (data.get('codigo'), data.get('descripcion'), data.get('duenio'), data.get('unidad'),
              data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
              data.get('objetivo', ''), data.get('forma_calculo', ''), data.get('excluye', ''),
              data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
              data.get('es_critico', 'no'), data.get('formula_real', '') or '',
-             data.get('formula_obj', '') or '', data.get('formula_gatillo', '') or '', elemento_id))
+             data.get('formula_obj', '') or '', data.get('formula_gatillo', '') or '',
+             (data.get('unidad_medida') or '').strip(), elemento_id))
 
 
 def eliminar_elemento(elemento_id):
