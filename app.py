@@ -759,10 +759,10 @@ def exportar_maestro():
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "Maestro KPI"
-        headers = ['id', 'tipo', 'codigo', 'descripcion', 'duenio', 'unidad', 'calculo',
+        headers = ['id', 'tipo', 'codigo', 'descripcion', 'duenio', 'tipo_dato', 'calculo',
                    'polaridad', 'definicion', 'objetivo', 'forma_calculo', 'excluye',
                    'periodicidad', 'fuente_info', 'es_critico', 'orden',
-                   'formula_real', 'formula_obj', 'formula_gatillo']
+                   'formula_real', 'formula_obj', 'formula_gatillo', 'unidad']
         ws.append(headers)
         for elem in elementos:
             ws.append([
@@ -772,7 +772,8 @@ def exportar_maestro():
                 elem.get('objetivo') or '', elem.get('forma_calculo') or '', elem.get('excluye') or '',
                 elem.get('periodicidad') or '', elem.get('fuente_info') or '',
                 elem.get('es_critico') or 'no', elem.get('orden') or 0,
-                elem.get('formula_real') or '', elem.get('formula_obj') or '', elem.get('formula_gatillo') or ''
+                elem.get('formula_real') or '', elem.get('formula_obj') or '', elem.get('formula_gatillo') or '',
+                elem.get('unidad_medida') or ''
             ])
         estilo_excel(wb, ws, "MAESTRO DE KPI - Exportación")
         output = io.BytesIO()
@@ -796,7 +797,7 @@ def exportar_valores():
         ws_flat.title = "Valores"
         ws_flat.append(['kpi_id', 'codigo', 'descripcion', 'fecha', 'tipo', 'valor'])
         ws_summary = wb.create_sheet("Resumen por KPI")
-        ws_summary.append(['Código', 'Descripción', 'Dueño', 'Unidad', 'Cálculo', 'Polaridad', 'Total Obj', 'Total Real', 'Total Gatillo'])
+        ws_summary.append(['Código', 'Descripción', 'Dueño', 'Tipo de Dato', 'Unidad', 'Cálculo', 'Polaridad', 'Total Obj', 'Total Real', 'Total Gatillo'])
         total_importados = 0
         for kpi in kpis_kpi:
             try:
@@ -810,7 +811,7 @@ def exportar_valores():
                 total_obj = sum(float(v) for v in obj_data.values() if v is not None and v != '')
                 total_real = sum(float(v) for v in real_data.values() if v is not None and v != '')
                 total_gatillo = sum(float(v) for v in gatillo_data.values() if v is not None and v != '')
-                ws_summary.append([kpi.get('codigo') or '', kpi.get('descripcion') or '', kpi.get('duenio') or '', kpi.get('unidad') or '', kpi.get('calculo') or '', kpi.get('polaridad') or '', total_obj, total_real, total_gatillo])
+                ws_summary.append([kpi.get('codigo') or '', kpi.get('descripcion') or '', kpi.get('duenio') or '', kpi.get('unidad') or '', kpi.get('unidad_medida') or '', kpi.get('calculo') or '', kpi.get('polaridad') or '', total_obj, total_real, total_gatillo])
             except Exception as e:
                 print(f"Error procesando KPI {kpi.get('id')}: {e}")
                 continue
@@ -916,6 +917,9 @@ def importar_maestro():
         # Columnas de fórmulas: se ubican por nombre de encabezado
         encabezados = next(ws.iter_rows(min_row=fila_enc, max_row=fila_enc, values_only=True), ()) or ()
         col = {(_texto(h).lower()): i for i, h in enumerate(encabezados) if h is not None}
+        # Unidad escrita: solo en archivos nuevos (con columna 'tipo_dato'). En los archivos
+        # anteriores la columna 'unidad' era el Tipo de Dato y se lee por posición, como siempre.
+        col_unidad = col.get('unidad') if 'tipo_dato' in col else None
         def leer_formulas(row):
             res = {campo: (_texto(row[col[campo]]) if campo in col and col[campo] < len(row) else '')
                    for campo in CAMPOS_FORMULA.values()}
@@ -941,6 +945,7 @@ def importar_maestro():
                     'objetivo': _texto(row[9]), 'forma_calculo': _texto(row[10]),
                     'excluye': _texto(row[11]), 'periodicidad': _texto(row[12]).lower(),
                     'fuente_info': _texto(row[13]), 'es_critico': _texto(row[14]).lower().replace('í', 'i') or 'no',
+                    'unidad_medida': _texto(row[col_unidad]) if col_unidad is not None else '',
                     **leer_formulas(row),
                 }
                 if elem_data['tipo'] not in ('kpi', 'separador'):
@@ -1029,11 +1034,11 @@ def plantilla_maestro():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Plantilla Maestro KPI"
-    headers = ['id', 'tipo', 'codigo', 'descripcion', 'duenio', 'unidad', 'calculo', 'polaridad', 'definicion', 'objetivo', 'forma_calculo', 'excluye', 'periodicidad', 'fuente_info', 'es_critico', 'orden', 'formula_real', 'formula_obj', 'formula_gatillo']
+    headers = ['id', 'tipo', 'codigo', 'descripcion', 'duenio', 'tipo_dato', 'calculo', 'polaridad', 'definicion', 'objetivo', 'forma_calculo', 'excluye', 'periodicidad', 'fuente_info', 'es_critico', 'orden', 'formula_real', 'formula_obj', 'formula_gatillo', 'unidad']
     ws.append(headers)
-    ws.append(['', 'kpi', '1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'Número de lesiones', 'Reducir a 0', 'Suma', 'Ninguna', 'diaria', 'Registro interno', 'no', '', '', '', ''])
-    ws.append(['', 'separador', '', 'SEGURIDAD', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''])
-    ws.append(['', 'kpi', '1.2', 'Días sin accidentes', 'Ref Seguridad', '#', 'suma', '▲', 'Días consecutivos', 'Mantener', 'Conteo', 'Ninguna', 'diaria', 'Registro', 'no', '', '', '', ''])
+    ws.append(['', 'kpi', '1.1', 'Lesiones con tarea modificada', 'Ref Seguridad', '#', 'suma', '▼', 'Número de lesiones', 'Reducir a 0', 'Suma', 'Ninguna', 'diaria', 'Registro interno', 'no', '', '', '', '', 'Accidentes'])
+    ws.append(['', 'separador', '', 'SEGURIDAD', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''])
+    ws.append(['', 'kpi', '1.2', 'Días sin accidentes', 'Ref Seguridad', '#', 'suma', '▲', 'Días consecutivos', 'Mantener', 'Conteo', 'Ninguna', 'diaria', 'Registro', 'no', '', '', '', '', 'Días'])
     estilo_excel(wb, ws, "PLANTILLA MAESTRO KPI")
     output = io.BytesIO()
     wb.save(output)
