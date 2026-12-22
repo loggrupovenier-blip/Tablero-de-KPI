@@ -187,6 +187,9 @@ def _migrar_unidad_medida(c):
         c.execute("PRAGMA table_info(maestro_kpi)")
         if 'unidad_medida' not in {r[1] for r in c.fetchall()}:
             c.execute("ALTER TABLE maestro_kpi ADD COLUMN unidad_medida TEXT")
+    # Por defecto la Unidad es igual al Tipo de Dato (no toca las que ya se escribieron)
+    c.execute("UPDATE maestro_kpi SET unidad_medida = unidad "
+              "WHERE (unidad_medida IS NULL OR unidad_medida = '') AND unidad <> ''")
 
 
 def init_db():
@@ -577,6 +580,11 @@ def importar_valores_masivos(kpi_id, valores_list):
     return upsert_valores_masivo((kpi_id, fecha, tipo, valor) for fecha, tipo, valor in valores_list)
 
 
+def _unidad_medida(data):
+    """Unidad escrita; si viene vacía, por defecto es igual al Tipo de Dato."""
+    return (data.get('unidad_medida') or '').strip() or data.get('unidad') or ''
+
+
 def _params_elemento(data, orden):
     return (data.get('codigo'), data.get('descripcion'), data.get('duenio'), data.get('unidad'),
             data.get('calculo'), data.get('polaridad'), data.get('definicion', ''),
@@ -584,7 +592,7 @@ def _params_elemento(data, orden):
             data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
             orden, data.get('es_critico', 'no'),
             data.get('formula_real', '') or '', data.get('formula_obj', '') or '',
-            data.get('formula_gatillo', '') or '', (data.get('unidad_medida') or '').strip())
+            data.get('formula_gatillo', '') or '', _unidad_medida(data))
 
 
 def agregar_elemento(data):
@@ -674,7 +682,7 @@ def actualizar_elemento(elemento_id, data):
              data.get('periodicidad', ''), data.get('fuente_info', ''), data.get('tipo', 'kpi'),
              data.get('es_critico', 'no'), data.get('formula_real', '') or '',
              data.get('formula_obj', '') or '', data.get('formula_gatillo', '') or '',
-             (data.get('unidad_medida') or '').strip(), elemento_id))
+             _unidad_medida(data), elemento_id))
 
 
 def eliminar_elemento(elemento_id):
