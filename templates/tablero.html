@@ -753,6 +753,8 @@
         }
         h.push('</tr></thead><tbody>');
 
+        // kpi.unidad = Tipo de Dato (#, %, $...: solo para formato y cálculos, no se muestra)
+        // kpi.unidad_medida = Unidad escrita en el Maestro (la que se ve en el tablero)
         for (const elem of elementos) {
             if (elem.tipo === 'separador') {
                 h.push(`<tr class="separador-fila">`);
@@ -776,7 +778,7 @@
                 h.push(`<td class="sticky-col" rowspan="${rowspan}" data-col-index="1">${escapeHtml(kpi.duenio)}</td>`);
                 h.push(`<td class="sticky-col" rowspan="${rowspan}" data-col-index="2">${escapeHtml(kpi.codigo)}</td>`);
                 h.push(`<td class="sticky-col" rowspan="${rowspan}" data-col-index="3" style="text-align:left;">${escapeHtml(kpi.descripcion)}</td>`);
-                h.push(`<td class="sticky-col" rowspan="${rowspan}" data-col-index="4">${escapeHtml(kpi.unidad)}</td>`);
+                h.push(`<td class="sticky-col" rowspan="${rowspan}" data-col-index="4">${escapeHtml(kpi.unidad_medida)}</td>`);
                 h.push(`<td class="sticky-col" rowspan="${rowspan}" data-col-index="5">${kpi.calculo === 'suma' ? 'Suma' : kpi.calculo === 'promedio' ? 'Promedio' : 'Máximo'}</td>`);
                 h.push(`<td class="sticky-col" rowspan="${rowspan}" data-col-index="6">${escapeHtml(polaridad)}</td>`);
                 h.push(`<td class="mtd-val sticky-col" data-col-index="7"></td>`);
